@@ -1,0 +1,44 @@
+# CertQ .gitignore
+
+# Signing Keys, Keystores & Secrets (NEVER COMMIT)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+.env
+.env.*
+secrets/
+
+# Android / Gradle Build Outputs & Local Config (Future M2+)
+.gradle/
+build/
+*/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.navigation/
+
+# IDE & Editor Local State
+.idea/
+*.iml
+.vscode/
+.antigravity/
+*.swp
+*.swo
+*~
+
+# OS & Temporary Files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.log
+temp/
+tmp/

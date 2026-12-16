@@ -1,6 +1,6 @@
 # Product Decisions Log — CertQ
 
-- **Document Version:** 1.0.1
+- **Document Version:** 1.0.2
 - **Owner:** SuBZeRo
 - **Status:** Baseline Recorded
 
@@ -52,7 +52,7 @@ This document tracks finalized product decisions (authoritative baseline) and un
 | **OD-010** | **Google Play Developer Account Type** | Determines Google Play eligibility and verification requirements. | Google Play remains blocked until an eligible, verified organization developer account exists. | **PARTIALLY APPROVED — PLAY BLOCKED** |
 | **OD-011** | **Release Packaging, Signing & Publishing Model** | Governs outputs, ABI strategy, signing separation, versioning, CI, and release gating. | Both AAB & APK; Universal APK; separate signing arrangements; semantic versioning; GitHub Actions + local builds; manual approval for every release. | **APPROVED (16 December 2026)** |
 | **OD-012** | **Signing-Key Custody & Release Security** | Governs channel-separated signing identities, encrypted offline custody/backups, local production signing, CI isolation, artifact verification and compromise recovery. | **APPROVED (16 December 2026): Option B.** Separate Play Upload and Direct-Distribution keys; F-Droid-managed repository signing; encrypted local custody outside VCS; at least two offline encrypted backups with separately stored passphrases; CI builds/verifies without production keys; local production signing; SHA-256 manifest and signature checks; mandatory manual publication approval. Require independently restorable `.certqbackup` and documented key-loss/compromise recovery. See [OD-012 decision record](OD-012-signing-key-custody.md), [custody](../release-distribution/SIGNING_KEY_CUSTODY.md), and [release security](../release-distribution/RELEASE_SECURITY.md). | **APPROVED** |
-| **OD-013** | **`versionCode` Encoding Scheme** | Must be monotonically increasing across all stores and ABI splits. | Use a monotonically increasing positive integer across every channel; exact encoding remains to be decided. | **OPEN** |
+| **OD-013** | **Android `versionCode` Strategy** | Guarantees one strictly increasing, non-reused code across all channels and release tracks. | **APPROVED (16 December 2026): Option A — global sequential positive-integer counter starting at 1, independent of semantic `versionName`.** Future root `version.properties` is the single machine-readable version source; [VERSION_CODE_LEDGER.md](../release-distribution/VERSION_CODE_LEDGER.md) records every reservation and outcome. See [OD-013 decision record](OD-013-versioncode-strategy.md). | **APPROVED** |
 | **OD-014** | **Toolchain & Candidate Skill Approvals** | Locks JDK, AGP/Kotlin versions, and which project skills to install. | Keep audited toolchain baseline and evaluate candidates before installing; lock compatible versions during technical design. | **OPEN** |
 
 ---

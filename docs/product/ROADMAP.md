@@ -11,8 +11,9 @@
 | Milestone | Name | Focus | Status |
 | :--- | :--- | :--- | :--- |
 | **M0** | Project Initialization & Product Foundation | Documentation baseline, constraints, decision log | **Done** |
-| **M0.5** | Release Engineering, Website & Dev Environment Foundation | Multi-channel distribution, website plan, toolchain & IDE audit, `.agents/` rules | **In Progress (Current)** |
-| **M1** | Technical Design & Architecture Lock | Resolve `OPEN` decisions, finalize DB schema, PDF specs, design tokens | Planned |
+| **M0.5** | Release Engineering, Website & Dev Environment Foundation | Multi-channel distribution, website plan, toolchain & IDE audit, `.agents/` rules | **Done** |
+| **M1A** | Architecture Decision Record & Repo Organization | `OD-001` approved, `OD-002` prepared, `docs/` & `assets/` hierarchy, GitHub templates | **In Progress (Current)** |
+| **M1B** | Technical Design & Architecture Lock | Resolve `OD-002`–`OD-014`, lock DB schema, PDF specs, design tokens | Planned |
 | **M2** | Android Project Setup & Core Foundation | Gradle/Compose/Hilt/Room setup, branding assets, theme, Q loader, floating nav | Planned |
 | **M3** | Onboarding, Institute & Doctor Management | 9-step resumable onboarding, multi-institute, optional departments, council directory | Planned |
 | **M4** | Patient Management & Signature Engine | Mandatory patient fields, search, history protection, draw/import/manual signature | Planned |
@@ -32,11 +33,11 @@
 - **Exit Criteria:** Developer approves documentation baseline and resolves `OPEN` decisions for M1.
 
 ### M1 — Technical Design & Architecture Lock
-- Resolve `OD-001` through `OD-009` in [PRODUCT_DECISIONS.md](PRODUCT_DECISIONS.md).
-- Finalize Room entities, migrations strategy, and FTS/search indexing in [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
-- Finalize exact Material 3 color tokens and typography in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
-- Finalize PDF coordinate grids (A4, A5, Legal) and 5 letterhead templates in [PDF_SPECIFICATION.md](PDF_SPECIFICATION.md).
-- Finalize exact field matrices and wording templates for all 9 certificate types in [CERTIFICATE_RULES.md](CERTIFICATE_RULES.md).
+- Resolve `OD-001` through `OD-009` in [PRODUCT_DECISIONS.md](../decisions/PRODUCT_DECISIONS.md).
+- Finalize Room entities, migrations strategy, and FTS/search indexing in [DATABASE_SCHEMA.md](../architecture/DATABASE_SCHEMA.md).
+- Finalize exact Material 3 color tokens and typography in [DESIGN_SYSTEM.md](../design/DESIGN_SYSTEM.md).
+- Finalize PDF coordinate grids (A4, A5, Legal) and 5 letterhead templates in [PDF_SPECIFICATION.md](../certificates/PDF_SPECIFICATION.md).
+- Finalize exact field matrices and wording templates for all 9 certificate types in [CERTIFICATE_RULES.md](../certificates/CERTIFICATE_RULES.md).
 
 ### M2 — Android Project Setup & Core Foundation
 - Initialize Git repository and Android Gradle project (`com.certq`, Apache 2.0 `LICENSE`).

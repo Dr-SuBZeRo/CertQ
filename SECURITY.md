@@ -52,6 +52,10 @@
 
 ## 6. Release Signing & Vulnerability Reporting
 
-- **Signing Key Governance:** Production signing keys (`Play Upload Key`, `Direct Distribution Key`) must never be committed to Git or generated before M1/M2 approval. See [SIGNING_AND_VERSIONING.md](SIGNING_AND_VERSIONING.md).
+- **Signing Key Governance:** Production signing keys (`Play Upload Key`, `Direct Distribution Key`) must never be committed to Git or generated before M1/M2 approval. See [SIGNING_AND_VERSIONING.md](docs/release-distribution/SIGNING_AND_VERSIONING.md).
 - **Artifact Verification:** All GitHub Releases publish `SHA-256` checksums and support reproducible builds for IzzyOnDroid / F-Droid verification.
-- **Security Reporting:** A public vulnerability reporting channel will be linked from the GitHub repository and `https://dr-subzero.github.io/certq/security`.
+- **Responsible Vulnerability Reporting:**
+  - **Do not** open a public GitHub Issue for undisclosed security vulnerabilities.
+  - Report vulnerabilities privately via **GitHub Security Advisories** ("Report a vulnerability" on `Dr-SuBZeRo/CertQ`, once enabled for code milestones) or by contacting the maintainer (`SuBZeRo`) through private developer channels listed on `https://dr-subzero.github.io/`.
+  - Include reproduction steps, affected component/version, and impact. We will acknowledge reports and coordinate a fix before public disclosure.
+- **Privacy Commitments:** See [PRIVACY.md](PRIVACY.md) for offline-first and zero-tracking guarantees.

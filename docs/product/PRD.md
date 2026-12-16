@@ -51,8 +51,8 @@ CertQ **must** adhere to the following non-negotiable constraints:
 - **Product Name:** CertQ
 - **Tagline:** Medical Certificates, Made Simple.
 - **Official Assets:**
-  - Square App Icon: [`icon/icon.png`](icon/icon.png)
-  - Horizontal Logo: [`icon/logo.png`](icon/logo.png)
+  - Square App Icon: [`assets/branding/icon/icon.png`](../../assets/branding/icon/icon.png)
+  - Horizontal Logo: [`assets/branding/logo/logo.png`](../../assets/branding/logo/logo.png)
 - **Color Identity:** Preserve the original blue and cyan branding.
 - **Splash Screen Attribution:** `by ❤️ SuBZeRo`
 - **Prohibited Naming:** Never mention "Q Apps" anywhere inside the CertQ application. Do not introduce alternative branding without explicit developer approval.
@@ -260,5 +260,6 @@ Strict sequence:
 ## 8. Open-Source Distribution & Website Scope
 
 - **Distribution Channels:** CertQ is planned for synchronized distribution on **GitHub Releases**, **Google Play Store**, **F-Droid**, **IzzyOnDroid**, **Obtainium**, and the **Official CertQ Website** (`https://dr-subzero.github.io/certq/`).
-- **FOSS Compatibility:** Runtime dependencies must remain 100% FOSS and Apache-2.0 compatible (no Google Play Services, no Firebase, no analytics/ads). See [FOSS_COMPLIANCE.md](FOSS_COMPLIANCE.md) and [DISTRIBUTION_STRATEGY.md](DISTRIBUTION_STRATEGY.md).
-- **Official Product Website:** Static, zero-tracking product page at `https://dr-subzero.github.io/certq/` preserving the existing `https://dr-subzero.github.io/` site. See [WEBSITE_PLAN.md](WEBSITE_PLAN.md).
+- **FOSS Compatibility:** Runtime dependencies must remain 100% FOSS and Apache-2.0 compatible (no Google Play Services, no Firebase, no analytics/ads). See [FOSS_COMPLIANCE.md](../release-distribution/FOSS_COMPLIANCE.md) and [DISTRIBUTION_STRATEGY.md](../release-distribution/DISTRIBUTION_STRATEGY.md).
+- **Official Product Website:** Static, zero-tracking product page at `https://dr-subzero.github.io/certq/` preserving the existing `https://dr-subzero.github.io/` site. See [WEBSITE_PLAN.md](../website/WEBSITE_PLAN.md).
+- **Approved Platform Targets (`OD-001`):** `minSdk = 26` (Android 8.0), `compileSdk = 36` (Android 16), `targetSdk = 36` (Android 16). See [ADR-001-SDK-TARGETS.md](../decisions/ADR-001-SDK-TARGETS.md).

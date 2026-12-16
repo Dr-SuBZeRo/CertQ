@@ -22,7 +22,7 @@ CertQ is engineered from the ground up to respect practitioner and patient priva
 - **Mandatory Fields Only What Certificates Require:** Title, Name, DOB/Age, Primary Contact Number, Identification Mark 1, Identification Mark 2.
 - **No Aadhaar / Unnecessary Govt IDs:** CertQ **must never** require Aadhaar numbers or unnecessary government identifiers.
 - **Controlled Sharing:** PDFs and encrypted backups are only shared/exported when explicitly initiated by the user via Android system intents (`ShareSheet`, `PrintManager`, or Storage Access Framework).
-- **Public Website & Store Privacy Alignment:** The public privacy policy hosted at `https://dr-subzero.github.io/certq/privacy` (planned in [WEBSITE_PLAN.md](WEBSITE_PLAN.md)) and Google Play Data Safety / Health Apps declarations ([STORE_METADATA_PLAN.md](STORE_METADATA_PLAN.md)) will strictly mirror these offline-first, zero-tracking commitments.
+- **Public Website & Store Privacy Alignment:** The public privacy policy hosted at `https://dr-subzero.github.io/certq/privacy` (planned in [WEBSITE_PLAN.md](docs/website/WEBSITE_PLAN.md)) and Google Play Data Safety / Health Apps declarations ([STORE_METADATA_PLAN.md](docs/release-distribution/STORE_METADATA_PLAN.md)) will strictly mirror these offline-first, zero-tracking commitments.
 
 ---
 

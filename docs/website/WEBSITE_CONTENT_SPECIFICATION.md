@@ -42,7 +42,7 @@ Each distribution channel is displayed as a distinct, clearly labeled option **o
 
 ## 3. Privacy, Security, Docs & Support Pages
 
-- **Privacy (`/certq/privacy`):** Mirrors [PRIVACY.md](PRIVACY.md) in clear public language; serves as the official Google Play Privacy Policy URL.
-- **Security (`/certq/security`):** Mirrors [SECURITY.md](SECURITY.md), clearly explaining local-first storage, encrypted backups, and v1.0 visual vs. future cryptographic signatures.
+- **Privacy (`/certq/privacy`):** Mirrors [PRIVACY.md](../../PRIVACY.md) in clear public language; serves as the official Google Play Privacy Policy URL.
+- **Security (`/certq/security`):** Mirrors [SECURITY.md](../../SECURITY.md), clearly explaining local-first storage, encrypted backups, and v1.0 visual vs. future cryptographic signatures.
 - **Docs (`/certq/docs`):** Step-by-step guides for solo practitioners, clinics, hospitals, and backup restoration.
 - **Support (`/certq/support`):** Links to GitHub Issues (once repo is public) and FAQ.

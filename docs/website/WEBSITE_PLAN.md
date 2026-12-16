@@ -16,8 +16,8 @@
   - **No analytics**, **no cookies/tracking**, **no advertising**, **no mandatory registration**.
   - Fast loading, responsive mobile-first layout, WCAG AA+ accessible navigation.
 - **Visual Identity:**
-  - Official CertQ icon ([`icon/icon.png`](icon/icon.png)) and horizontal logo ([`icon/logo.png`](icon/logo.png)).
-  - Premium blue/cyan healthcare design matching [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+  - Official CertQ icon ([`assets/branding/icon/icon.png`](../../assets/branding/icon/icon.png)) and horizontal logo ([`assets/branding/logo/logo.png`](../../assets/branding/logo/logo.png)).
+  - Premium blue/cyan healthcare design matching [DESIGN_SYSTEM.md](../design/DESIGN_SYSTEM.md).
   - Attribution: `by ❤️ SuBZeRo`. Never mention "Q Apps".
 
 ---

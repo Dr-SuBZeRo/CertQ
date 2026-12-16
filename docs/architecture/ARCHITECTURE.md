@@ -1,15 +1,15 @@
 # System Architecture — CertQ
 
-- **Document Version:** 0.1.0-initial
+- **Document Version:** 0.2.0
 - **Owner:** SuBZeRo
-- **Status:** Initial Structure (Pending Technical Design Lock in Milestone 1)
+- **Status:** `OD-001` Approved; `OD-002` Pending Developer Review
 
 ---
 
 ## 1. Architectural Principles
 
 - **Offline-First & Local-Only:** All core workflows operate without network connectivity. No cloud sync, no remote API dependencies, and no analytics/tracking SDKs.
-- **FOSS & Reproducible Build Ready:** Zero Google Play Services or Firebase dependencies; Gradle configured with deterministic pinning and `dependenciesInfo` disabled for F-Droid / IzzyOnDroid compatibility (see [FOSS_COMPLIANCE.md](FOSS_COMPLIANCE.md)).
+- **FOSS & Reproducible Build Ready:** Zero Google Play Services or Firebase dependencies; Gradle configured with deterministic pinning and `dependenciesInfo` disabled for F-Droid / IzzyOnDroid compatibility (see [FOSS_COMPLIANCE.md](../release-distribution/FOSS_COMPLIANCE.md)).
 - **Clean Architecture + MVVM:** Clear separation between Presentation (Compose UI + ViewModels), Domain (Use Cases + Validation + Models), and Data (Room + DataStore + File/PDF/Crypto Services).
 - **Single-Activity Jetpack Compose:** Modern declarative UI with Material 3 and unidirectional data flow (`StateFlow` / `SharedFlow`).
 - **Immutability & Auditability:** Issued certificates are immutable snapshots; historical records are preserved even if doctors, institutes, or patients are archived.
@@ -26,27 +26,25 @@
 | Architecture | Clean Architecture (Presentation / Domain / Data) | Approved direction |
 | Local Database | Room (SQLite) | Approved direction (`version OPEN`) |
 | Preferences / Setup State | Jetpack DataStore | Approved direction (`version OPEN`) |
-| Dependency Injection | Hilt | Approved direction (`version OPEN`) |
-| Async / Concurrency | Kotlin Coroutines & Flow | Approved direction |
+| Dependency Injection | Hilt or Manual DI | **Pending `OD-002`** ([ADR-002](../decisions/ADR-002-DEPENDENCY-POLICY.md)) |
+| Async / Concurrency | Kotlin Coroutines & Flow | Approved direction (`version OPEN`) |
 | PDF Generation | Android `PdfDocument` | Approved direction |
 | Printing | Android Print Framework | Approved direction |
-| Key Management | Android Keystore | Approved direction |
-| QR Generation | Maintained offline QR library (e.g., ZXing `core`) | **OPEN** (Exact library selection) |
+| Key Management | Android Keystore + vetted platform crypto | Approved direction (no custom crypto) |
+| QR Generation | Maintained offline QR matrix library | **Pending `OD-002`** (generation only; not authenticity) |
 | Testing | JUnit + AndroidX / Compose / Room test libs | Approved direction (`versions OPEN`) |
-| SDK Targets | `minSdk`, `targetSdk`, `compileSdk` | **OPEN** (`OD-001`) |
+| SDK Targets | `minSdk = 26` (Android 8.0), `compileSdk = 36`, `targetSdk = 36` (Android 16) | **APPROVED** ([ADR-001](../decisions/ADR-001-SDK-TARGETS.md), 16 Dec 2026) |
 
 ---
 
 ## 3. Logical Layering
 
-```text
-app / presentation (Jetpack Compose UI, Navigation, ViewModels, Custom Q Loader, Floating Nav)
-        │
-        ▼
-domain (Use Cases, Certificate Validation Engine, Numbering Rules, Domain Models, Repository Interfaces)
-        │
-        ▼
-data (Room DAOs & Entities, DataStore, File Storage, PdfDocument Engine, Encrypted Backup Engine, Keystore)
+```mermaid
+flowchart TB
+  UI["Presentation Layer<br/>Jetpack Compose · Material 3 · ViewModels · Floating Nav · Q Loader"]
+  Domain["Domain Layer<br/>9 Certificate Workflows · Validation · Numbering · Archival Guards"]
+  Data["Data & Platform Layer<br/>Room (SQLite) · DataStore · PdfDocument · PrintManager · Android Keystore"]
+  UI --> Domain --> Data
 ```
 
 ---
@@ -54,7 +52,7 @@ data (Room DAOs & Entities, DataStore, File Storage, PdfDocument Engine, Encrypt
 ## 4. Planned Feature & Core Modules
 
 > [!NOTE]
-> Module boundaries (single-module with clean packages vs. Gradle multi-module) remain **OPEN** for Milestone 1.
+> Module boundaries (single-module with clean packages vs. Gradle multi-module) remain **OPEN** for Milestone 1B.
 
 Core functional areas:
 - `core:designsystem` — Tokens, typography, floating island navigation, custom `Q` indicator.

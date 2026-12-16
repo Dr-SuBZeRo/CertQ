@@ -45,9 +45,8 @@
 
 ---
 
-## 2. Recommended Compatible Toolchain (Proposed — `OD-014` `OPEN`)
+## 2. Recommended Compatible Toolchain (`OD-001` Approved; Exact Versions Pending `OD-002`)
 
 - **JDK:** Keep Temurin **JDK 17** (`17.0.20.1`) — or evaluate JDK 21 if AGP 9.x requires it at M1/M2 lock time.
-- **Compile & Target SDK:** `compileSdk = 36`, `targetSdk = 36` (already installed: `android-36`, `build-tools 36.0.0`, satisfies Google Play API 36 mandate).
-- **Min SDK:** `minSdk = 26` (`OD-001` `OPEN`).
-- **AGP & Kotlin:** Lock exact compatible stable versions (e.g., AGP 8.7+ / 8.9+ + Kotlin 2.1+ with Compose Compiler plugin + Gradle Wrapper 8.x) in Milestone 1.
+- **SDK Targets (`OD-001` APPROVED — 16 Dec 2026):** `minSdk = 26` (Android 8.0), `compileSdk = 36` (Android 16), `targetSdk = 36` (Android 16). Already satisfied locally by `android-36` and `build-tools 36.0.0`.
+- **AGP, Kotlin & Gradle:** Lock exact compatible stable versions in Milestone 1B/M2 after `OD-002` approval.

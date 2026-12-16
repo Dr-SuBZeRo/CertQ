@@ -10,7 +10,7 @@
 
 ### Workspace & Asset Verification
 - [x] Inspect `G:\SuBZeRo\CertQ` directory contents
-- [x] Verify official branding assets exist (`icon/icon.png`, `icon/logo.png`)
+- [x] Verify official branding assets exist (`assets/branding/icon/icon.png`, `assets/branding/logo/logo.png`)
 - [x] Confirm no existing Gradle/Android project or Git repo is overwritten
 - [x] Confirm zero application code generated, zero dependencies installed, zero device tests run
 
@@ -31,10 +31,20 @@
 - [x] `TESTING.md` — Initial testing strategy & manual device test scope
 - [x] `CHANGELOG.md` — Initial documentation changelog
 
-### Developer Sign-Off (Before Milestone 1)
-- [ ] Review and approve `PRD.md` and `PRODUCT_DECISIONS.md`
-- [ ] Resolve `OPEN` decisions (`OD-001` to `OD-014`) in `PRODUCT_DECISIONS.md`
-- [ ] Authorize transition to Milestone 1 (Technical Design & Architecture Lock)
+### Developer Sign-Off (Before Milestone 1B / M2)
+- [x] Approve `OD-001` (`minSdk = 26`, `compileSdk = 36`, `targetSdk = 36`) — *Approved 16 December 2026*
+- [ ] Review and approve `OD-002` (Dependency policy & DI/QR choices)
+- [ ] Resolve remaining `OPEN` decisions (`OD-003` to `OD-014`) in [PRODUCT_DECISIONS.md](../decisions/PRODUCT_DECISIONS.md)
+- [ ] Authorize transition to Milestone 1B (Detailed Technical Design Lock)
+
+---
+
+## Milestone 1A: Architecture Decision Record & Repository Organization
+- [x] Reorganize repository into clean `docs/`, `assets/`, `.github/`, `.agents/` hierarchy
+- [x] Record `OD-001` as APPROVED in [ADR-001-SDK-TARGETS.md](../decisions/ADR-001-SDK-TARGETS.md)
+- [x] Prepare `OD-002` proposal in [ADR-002-DEPENDENCY-POLICY.md](../decisions/ADR-002-DEPENDENCY-POLICY.md) & [DEPENDENCY_REGISTER.md](DEPENDENCY_REGISTER.md)
+- [x] Add GitHub templates (`.github/ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md`) and governance docs (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`)
+- [x] Create `docs/README.md` documentation portal and polish root `README.md` with Mermaid diagrams
 
 ---
 
@@ -49,15 +59,14 @@
 
 ---
 
-## Milestone 1: Technical Design & Architecture Lock (Upcoming)
-- [ ] Lock `minSdk`, `targetSdk`, `compileSdk`, and exact dependency versions
+## Milestone 1B: Technical Design & Architecture Lock (Upcoming)
+- [ ] Lock exact compatible dependency versions after `OD-002` approval
 - [ ] Finalize Material 3 color hex tokens and typography scale from official branding assets
 - [ ] Finalize Room entity definitions, foreign keys, indices, and archival flags
 - [ ] Finalize exact field schemas and wording templates for all 9 certificate types
 - [ ] Finalize `.certqbackup` encryption, KDF, and integrity verification specification
 - [ ] Finalize offline QR code payload schema and PDF coordinate layouts (A4, A5, Legal)
 
-## Milestone 2+: Implementation Milestones (Blocked Until M1 Complete)
-- [ ] Initialize Git repository and Apache License 2.0 `LICENSE` file
-- [ ] Initialize Android Gradle project (`com.certq`)
-- [ ] Implement core modules per M2–M8 in [ROADMAP.md](ROADMAP.md)
+## Milestone 2+: Implementation Milestones (Blocked Until M1B Complete)
+- [ ] Initialize Apache License 2.0 Android Gradle project (`com.certq`)
+- [ ] Implement core modules per M2–M8 in [ROADMAP.md](../product/ROADMAP.md)

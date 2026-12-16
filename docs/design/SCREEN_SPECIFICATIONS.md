@@ -8,6 +8,20 @@
 
 ## 1. Onboarding Flow (Strict Order)
 
+```mermaid
+flowchart LR
+  Splash["1. Splash<br/>(by ❤️ SuBZeRo)"] --> Welcome["2. Welcome"]
+  Welcome -->|Get Started| Doc["3. Doctor Profile"]
+  Welcome -->|Restore from Backup| Restore["Select .certqbackup &<br/>Verify Password"]
+  Doc --> Inst["4. Institute Profile"]
+  Inst --> Sig["5. Signature Config"]
+  Sig --> Num["6. Cert Numbering"]
+  Num --> Sec["7. Security & Backup"]
+  Sec --> Rev["8. Review"]
+  Rev --> Dash["9. Dashboard"]
+  Restore -->|Success| Dash
+```
+
 Onboarding supports automatic progress saving and resumption if interrupted. Optional fields may be skipped, but mandatory doctor and institute details are required before issuing certificates.
 
 1. **Splash Screen** — Official CertQ branding + attribution `by ❤️ SuBZeRo`. Checks app lock / onboarding state.

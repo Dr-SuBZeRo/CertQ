@@ -4,6 +4,22 @@ All notable changes to CertQ documentation and future releases will be documente
 
 ---
 
+## [0.3.0-docs] — 2026-12-16 (Milestone 1A: Architecture Decision Record & Repository Organization)
+
+### Added
+- Created `docs/README.md` documentation portal with category navigation, status indicators, and Mermaid diagram.
+- Created `docs/decisions/ADR-001-SDK-TARGETS.md` (`OD-001` **APPROVED**: `minSdk = 26`, `compileSdk = 36`, `targetSdk = 36`).
+- Created `docs/decisions/ADR-002-DEPENDENCY-POLICY.md` (`OD-002` prepared for developer review).
+- Added GitHub governance & templates: `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`, and `docs/security-privacy/README.md`.
+
+### Changed
+- Reorganized repository into `docs/`, `assets/branding/`, `.github/`, and `.agents/` using `git mv` to preserve history.
+- Updated `README.md` with official logo, verified badges, Mermaid hierarchy diagram, and portal navigation.
+- Updated `DEPENDENCY_REGISTER.md` with full evaluation fields (`Library`, `Purpose`, `Version`, `License`, `Official source`, `Maintenance`, `Compatibility`, `Decision`, `Risk`).
+- Updated `PRD.md`, `ROADMAP.md`, `ARCHITECTURE.md`, `PRODUCT_DECISIONS.md`, `TOOLCHAIN_SETUP.md`, `IMPLEMENTATION_CHECKLIST.md`, `DESIGN_SYSTEM.md`, `CERTIFICATE_RULES.md`, `SCREEN_SPECIFICATIONS.md`, and `SECURITY.md`.
+
+---
+
 ## [0.2.0-docs] — 2026-12-16 (Milestone 0.5: Release Engineering, Website & Dev Environment Foundation)
 
 ### Added

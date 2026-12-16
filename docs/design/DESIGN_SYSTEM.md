@@ -8,9 +8,9 @@
 
 ## 1. Brand Identity & Authoritative References
 
-- **Square App Icon:** [`icon/icon.png`](icon/icon.png)
+- **Square App Icon:** [`assets/branding/icon/icon.png`](../../assets/branding/icon/icon.png)
   - Medical certificate with caduceus emblem, signature line, and scalloped verification seal, framed by a blue/silver stethoscope above a deep blue/cyan wave band with the `CertQ` wordmark and cyan ECG pulse line.
-- **Horizontal Logo:** [`icon/logo.png`](icon/logo.png)
+- **Horizontal Logo:** [`assets/branding/logo/logo.png`](../../assets/branding/logo/logo.png)
   - Certificate + stethoscope emblem, vertical divider, `CertQ` wordmark (deep medical blue `Cert`, bright cyan-to-blue `Q`), cyan ECG pulse line, and italic tagline *"Medical Certificates, Made Simple."*
 - **Splash Screen Attribution:** `by ❤️ SuBZeRo`
 - **Prohibited Branding:** Never mention "Q Apps" anywhere in the application.

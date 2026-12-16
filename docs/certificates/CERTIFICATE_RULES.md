@@ -8,6 +8,16 @@
 
 ## 1. Core Certificate Engine Rules
 
+```mermaid
+flowchart LR
+  Pick["Select 1 of 9 Types"] --> Draft["Dedicated Form<br/>(Auto-Saved Draft)"]
+  Draft --> Validate["Certificate & Date<br/>Validation"]
+  Validate --> Review["Review Screen &<br/>Explicit Confirmation"]
+  Review --> Issued["Issued Certificate<br/>(Immutable Snapshot + PDF)"]
+  Issued -->|Correction needed| VoidReplace["Void or Replacement<br/>Workflow"]
+  Issued -->|Leave extension| Extend["Medical Leave Extension<br/>(Linked Parent ID)"]
+```
+
 1. **Nine Dedicated Workflows:** Each certificate type has its own dedicated form, validation rules, approved wording configuration, PDF layout, signature placement, certificate numbering, and historical record. Types must **never** be combined into one generic form.
 2. **Automatic Draft Saving:** In-progress certificates save automatically as drafts so work is never lost.
 3. **Validation:** Certificate-specific field validation + date validation (e.g., end date >= start date, logical examination/admission dates) + mandatory active doctor and institute verification.

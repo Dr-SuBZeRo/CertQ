@@ -1,51 +1,49 @@
 # Artifact Verification & Integrity Policy — CertQ
 
-- **Document Version:** 0.1.0-initial
+- **Document Version:** 0.2.0
 - **Owner:** SuBZeRo
 - **Application ID:** `com.certq`
+- **Related Decision:** `OD-012` (Approved — 16 December 2026)
 
 ---
 
-## 1. What Verification Proves (and What It Does NOT Prove)
+## 1. What Verification Proves (and Does Not Prove)
 
-> [!IMPORTANT]
-> Clear security boundaries are mandatory across all CertQ documentation and user guidance:
-> - **SHA-256 checksums alone** verify file download integrity (no corruption/tampering since the checksum file was published), **not** publisher authenticity unless the checksums come from a trusted channel or verified signature.
-> - **APK signatures** verify that an APK was signed by a specific developer/repository key and matches prior installs from that channel.
-> - **APK signatures do NOT verify** a doctor's medical registration, clinical accuracy, or the authenticity of an issued medical certificate.
+- SHA-256 checksums detect file changes relative to a trusted checksum value; a checksum published alongside an untrusted artifact does not independently authenticate the publisher.
+- APK signatures identify the signing certificate and allow Android to enforce update-signature continuity.
+- APK signatures do not verify a doctor's medical registration, clinical accuracy or the authenticity of an issued medical certificate.
+- Public certificate fingerprints may be published in the release manifest. Never publish private key material.
 
----
+## 2. Pre-Release Verification
 
-## 2. Pre-Release Verification Commands (For Future M8 Builds)
+Before manual release approval:
 
-Before any release is approved for publication:
-1. **Verify APK Signature & Cert Digest:**
-   - `apksigner verify --verbose --print-certs CertQ-vX.Y.Z-release.apk`
-   - Confirm the signing certificate SHA-256 fingerprint matches the documented CertQ Direct-Distribution Key fingerprint.
-2. **Verify Package Identity & Version:**
-   - Confirm `package: name='com.certq'`, `versionName`, and monotonic `versionCode` via `aapt2 dump badging`.
-3. **Verify SHA-256 Checksums:**
-   - Generate and verify `CertQ-vX.Y.Z-sha256.txt` against all `.apk` and `.aab` artifacts.
-4. **Verify FOSS & Size Constraints:**
-   - Confirm zero GMS/Firebase classes and universal APK size within F-Droid / IzzyOnDroid limits (`<= 30 MB`).
+1. Verify APK signatures with `apksigner verify --verbose --print-certs` and compare the public certificate SHA-256 fingerprint against the separately maintained trusted fingerprint for that distribution channel.
+2. Verify AAB signing with the appropriate bundle/signing verification tooling and compare against the expected Play Upload certificate fingerprint.
+3. Verify package identity is `com.certq`, and check version name and monotonically increasing version code.
+4. Generate SHA-256 checksums for every distributable artifact and independently re-check the generated values.
+5. Confirm artifact filenames, sizes, channel identity and source tag/commit.
+6. Confirm the direct-distribution APK is not mislabeled as an F-Droid-signed artifact.
+7. Keep the Play AAB and direct APK signing identities distinct.
 
----
+## 3. Release Manifest
 
-## 3. Release Manifest Format (Proposed)
+Each release manifest should include:
 
-Each release will include a manifest identifying:
 - `versionName` and `versionCode`
 - Git tag and commit SHA
 - Artifact filenames and byte sizes
-- `SHA-256` checksums
-- Signing identity per artifact (`Direct-Distribution Key` vs. `Play Upload Key`)
-- Published signing certificate SHA-256 fingerprint (public fingerprint only — never private key material)
+- SHA-256 checksums
+- Distribution channel and signing identity
+- Public signing-certificate SHA-256 fingerprint
+- Build/verification status and release date
 
----
+The manifest must never include private keys, keystore contents, passwords or secret values.
 
-## 4. End-User Upgrade & Verification Guidance
+## 4. End-User Verification and Channel Switching
 
-Users on GitHub Releases, Obtainium, and IzzyOnDroid can verify update continuity by checking that:
-1. The downloaded APK's `SHA-256` matches `CertQ-vX.Y.Z-sha256.txt`.
-2. The APK's signing certificate fingerprint matches the previously installed `com.certq` build (Android enforces this automatically during updates).
-3. Users switching between **Google Play**, **F-Droid**, and **Direct/IzzyOnDroid/Obtainium** must export an encrypted `.certqbackup`, reinstall from the new channel, and restore.
+Users can compare the downloaded artifact's checksum against a checksum obtained from a trusted CertQ release source and inspect its signing certificate fingerprint. Android enforces signature continuity during normal in-place updates.
+
+Switching among Play, F-Droid and direct-distribution channels may require uninstall/reinstall because the channels use different signing identities. Users must export a valid encrypted `.certqbackup` and retain its passphrase before uninstalling, then install the intended channel build and restore.
+
+A checksum does not replace a trusted signing identity. A backup does not bypass Android's signature verification or transfer signing-key continuity.

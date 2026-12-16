@@ -91,12 +91,12 @@ Browse the full structured documentation in the **[CertQ Documentation Portal](d
 | Area | Key Documents |
 | :--- | :--- |
 | **Product** | [PRD](docs/product/PRD.md) · [Roadmap](docs/product/ROADMAP.md) |
-| **Decisions** | [Product Decisions](docs/decisions/PRODUCT_DECISIONS.md) · [ADR-001 (SDK Targets)](docs/decisions/ADR-001-SDK-TARGETS.md) · [ADR-002 (Dependency Policy)](docs/decisions/ADR-002-DEPENDENCY-POLICY.md) |
+| **Decisions** | [Product Decisions](docs/decisions/PRODUCT_DECISIONS.md) · [ADR-001 (SDK Targets)](docs/decisions/ADR-001-SDK-TARGETS.md) · [ADR-002 (Dependency Policy)](docs/decisions/ADR-002-DEPENDENCY-POLICY.md) · [OD-012 (Signing Custody)](docs/decisions/OD-012-signing-key-custody.md) |
 | **Architecture & Design** | [Architecture](docs/architecture/ARCHITECTURE.md) · [Database Schema](docs/architecture/DATABASE_SCHEMA.md) · [Design System](docs/design/DESIGN_SYSTEM.md) · [Screen Specs](docs/design/SCREEN_SPECIFICATIONS.md) |
 | **Certificates & PDF** | [Certificate Rules](docs/certificates/CERTIFICATE_RULES.md) · [PDF Specification](docs/certificates/PDF_SPECIFICATION.md) |
 | **Security & Privacy** | [Security Policy](SECURITY.md) · [Privacy Policy](PRIVACY.md) |
 | **Engineering & QA** | [Checklist](docs/engineering/IMPLEMENTATION_CHECKLIST.md) · [Dependency Register](docs/engineering/DEPENDENCY_REGISTER.md) · [Toolchain](docs/engineering/TOOLCHAIN_SETUP.md) · [Testing](docs/quality-testing/TESTING.md) |
-| **Release & Website** | [Distribution Strategy](docs/release-distribution/DISTRIBUTION_STRATEGY.md) · [FOSS Compliance](docs/release-distribution/FOSS_COMPLIANCE.md) · [Signing & Versioning](docs/release-distribution/SIGNING_AND_VERSIONING.md) · [Website Plan](docs/website/WEBSITE_PLAN.md) |
+| **Release & Website** | [Distribution Strategy](docs/release-distribution/DISTRIBUTION_STRATEGY.md) · [FOSS Compliance](docs/release-distribution/FOSS_COMPLIANCE.md) · [Signing Custody](docs/release-distribution/SIGNING_KEY_CUSTODY.md) · [Release Security](docs/release-distribution/RELEASE_SECURITY.md) · [Website Plan](docs/website/WEBSITE_PLAN.md) |
 
 ---
 

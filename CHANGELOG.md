@@ -4,6 +4,18 @@ All notable changes to CertQ documentation and future releases will be documente
 
 ---
 
+## [0.4.0-docs] — 2026-12-16 (Milestone 1B: OD-012 Signing-Key Custody & Release Security)
+
+### Added
+- Created `docs/decisions/OD-012-signing-key-custody.md` (`PROPOSED — AWAITING DEVELOPER APPROVAL`, approval date blank).
+- Created `docs/release-distribution/SIGNING_KEY_CUSTODY.md`, `docs/release-distribution/RELEASE_SECURITY.md`, and `docs/release-distribution/ARTIFACT_VERIFICATION.md`.
+
+### Changed
+- Recorded `OD-011` as **APPROVED** in `docs/decisions/PRODUCT_DECISIONS.md` (Both AAB & APK, Universal APK, Separate signing arrangements, Semantic versioning, GitHub Actions + local builds, Manual approval for every release).
+- Updated `SIGNING_AND_VERSIONING.md`, `DISTRIBUTION_STRATEGY.md`, `docs/README.md`, and `README.md` (noting Google Play remains blocked until an eligible, verified organization developer account exists).
+
+---
+
 ## [0.3.0-docs] — 2026-12-16 (Milestone 1A: Architecture Decision Record & Repository Organization)
 
 ### Added

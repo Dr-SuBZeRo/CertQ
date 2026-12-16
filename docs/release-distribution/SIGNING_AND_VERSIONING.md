@@ -1,8 +1,8 @@
 # Signing & Versioning Strategy — CertQ
 
-- **Document Version:** 0.1.0-initial
+- **Document Version:** 0.2.0
 - **Owner:** SuBZeRo
-- **Status:** Strategy Proposed (No Production Keys Generated)
+- **Status:** `OD-011` Approved; `OD-012` Proposed ([Awaiting Approval](../decisions/OD-012-signing-key-custody.md)) — No Production Keys Generated
 
 ---
 
@@ -24,14 +24,14 @@
 | **F-Droid Signing Key** | Signs APKs compiled from source by F-Droid | F-Droid Mainline | F-Droid Build Server (managed) |
 
 > [!NOTE]
-> Keeping the **Play Upload Key** separate from the **Direct Distribution Signing Key** allows independent upload key reset on Google Play if ever needed without disrupting GitHub/IzzyOnDroid/Obtainium users. Alternatively, using the same key for Upload + Direct is possible (`OD-012` `OPEN` for developer preference).
+> Per `OD-011` (Approved), CertQ uses **separate signing arrangements** across channels. Under `OD-012` (Proposed), the **Play Upload Key** and **Direct Distribution Signing Key** are kept strictly separate and held in offline-backed local custody by `SuBZeRo`. Google Play release remains **blocked** until an eligible, verified organization developer account exists. See [SIGNING_KEY_CUSTODY.md](SIGNING_KEY_CUSTODY.md), [RELEASE_SECURITY.md](RELEASE_SECURITY.md), and [ARTIFACT_VERIFICATION.md](ARTIFACT_VERIFICATION.md).
 
 ---
 
 ## 3. Key Backup, Recovery & Rotation
 
 - **Offline Encrypted Backup:** Store production keystores and alias/password metadata in at least two offline encrypted backups (e.g., hardware-encrypted USB + offline password manager vault), separate from the development machine.
-- **CI/CD Injection:** Inject keystore base64 + passwords exclusively via encrypted GitHub Actions Repository Secrets at build time, cleaning temp files immediately after signing.
+- **CI/CD vs. Local Signing (`OD-012` Proposed):** GitHub Actions runs tests and unsigned/verification builds; production `.aab` and universal `.apk` signing is performed locally by `SuBZeRo` with explicit manual release approval (`OD-011`). See [RELEASE_SECURITY.md](RELEASE_SECURITY.md).
 - **Rotation Considerations:**
   - *Play Upload Key:* Can be reset via Google Play Console support if compromised.
   - *Direct Distribution Key:* Cannot be rotated silently without breaking in-place upgrades; treat as permanent for `com.certq` v1+.

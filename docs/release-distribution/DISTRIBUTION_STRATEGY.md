@@ -15,7 +15,7 @@ CertQ is planned for synchronized distribution across **six channels**, all shar
 | Channel | Distribution Format | Signing Model | Primary Audience | Status |
 | :--- | :--- | :--- | :--- | :--- |
 | **GitHub Releases** | Signed APK (+ optional AAB archive) + `.sha256` | Developer Direct Signing Key | Power users, verifiers, Obtainium, IzzyOnDroid | Planned |
-| **Google Play Store** | Signed AAB (`.aab`) | Play App Signing + Upload Key | Mainstream Android users in India | Planned |
+| **Google Play Store** | Signed AAB (`.aab`) | Play App Signing + Upload Key | Mainstream Android users in India | **Blocked** (pending eligible verified organization account) |
 | **F-Droid (Mainline)** | Built from source by F-Droid (`fdroiddata`) | F-Droid Repository Key | Privacy/FOSS users | Planned |
 | **IzzyOnDroid** | Developer-signed APK fetched from GitHub Releases | Developer Direct Signing Key | FOSS users wanting developer-signed builds | Planned |
 | **Obtainium** | Tracks official GitHub Releases URL directly | Developer Direct Signing Key | Direct-update users without app stores | Planned |

@@ -35,6 +35,7 @@ flowchart LR
 | [PRODUCT_DECISIONS.md](decisions/PRODUCT_DECISIONS.md) | Master log of finalized decisions (`PD-001`–`PD-018`) and open decisions (`OD-001`–`OD-014`). | Active Register |
 | [ADR-001-SDK-TARGETS.md](decisions/ADR-001-SDK-TARGETS.md) | `OD-001` decision locking `minSdk = 26`, `compileSdk = 36`, `targetSdk = 36`. | **Approved (16 Dec 2026)** |
 | [ADR-002-DEPENDENCY-POLICY.md](decisions/ADR-002-DEPENDENCY-POLICY.md) | `OD-002` technology stack, DI, QR separation, and stable-only FOSS dependency policy. | Proposed / Open |
+| [OD-012-signing-key-custody.md](decisions/OD-012-signing-key-custody.md) | `OD-012` signing-key custody, channel key separation, and local vs. CI signing proposal. | Proposed / Open |
 
 ---
 
@@ -89,6 +90,9 @@ flowchart LR
 | [FOSS_COMPLIANCE.md](release-distribution/FOSS_COMPLIANCE.md) | Apache 2.0, zero-GMS/Firebase, and F-Droid / IzzyOnDroid compliance policy. | Approved Baseline |
 | [RELEASE_ENGINEERING.md](release-distribution/RELEASE_ENGINEERING.md) | Planned GitHub Actions CI/CD stages and reproducible build requirements. | Draft / Initial |
 | [SIGNING_AND_VERSIONING.md](release-distribution/SIGNING_AND_VERSIONING.md) | Play App Signing, Upload Key, Direct Key, key backup, and `versionCode` policy. | Proposed / Open |
+| [SIGNING_KEY_CUSTODY.md](release-distribution/SIGNING_KEY_CUSTODY.md) | Channel signing identities, Windows encrypted custody, and compromise recovery. | Proposed / Open |
+| [RELEASE_SECURITY.md](release-distribution/RELEASE_SECURITY.md) | Local vs. CI signing, least-privilege GitHub Actions, and 11-stage release pipeline. | Proposed / Open |
+| [ARTIFACT_VERIFICATION.md](release-distribution/ARTIFACT_VERIFICATION.md) | Signature/checksum verification, release manifest, and authenticity boundaries. | Draft / Initial |
 | [STORE_METADATA_PLAN.md](release-distribution/STORE_METADATA_PLAN.md) | Fastlane metadata structure and Google Play / F-Droid / IzzyOnDroid checklists. | Draft / Initial |
 | [WEBSITE_PLAN.md](website/WEBSITE_PLAN.md) | Static, zero-tracking product site plan for `https://dr-subzero.github.io/certq/`. | Approved Baseline |
 | [WEBSITE_CONTENT_SPECIFICATION.md](website/WEBSITE_CONTENT_SPECIFICATION.md) | Page-by-page content specification and verified download presentation rules. | Draft / Initial |

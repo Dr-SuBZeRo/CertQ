@@ -35,8 +35,11 @@
 
 | Library | Purpose | Version | License | Official Source | Maintenance | Compatibility | Decision | Risk |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`vscjava.vscode-gradle`** | Gradle IDE support | `3.17.3` | MIT | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
-| **`redhat.java`** | JVM language support | `1.12.0` | EPL-2.0 | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
-| **`github.vscode-github-actions`** | GitHub Actions authoring | `0.31.5` | MIT | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
+| **`fwcd.kotlin`** | Kotlin language support | `0.2.36` | MIT | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
+| **`vscjava.vscode-gradle`** | Gradle IDE support | `3.18.0` | MIT | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
+| **`redhat.java`** | JVM language support | `1.59.0` | EPL-2.0 | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
+| **`redhat.vscode-yaml` / `redhat.vscode-xml`** | YAML & Android XML support | `2.0.0` / `0.31.0` | EPL-2.0 | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
+| **`davidanson.vscode-markdownlint` / `bierner.markdown-mermaid`** | Markdown lint & Mermaid preview | `0.63.1` / `1.32.1` | MIT | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
+| **`github.vscode-github-actions`** | GitHub Actions authoring | `0.32.3` | MIT | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
 | **`google-developer-knowledge`** | Official Google docs MCP | Plugin-managed | Google Terms | https://developers.google.com/knowledge/mcp | Active (Google) | Antigravity IDE | Installed (Global) | Queries docs only; no project PII |
-| **Candidate Agent Skills (7 repos)** | Android/M3/Motion/UI guardrails | Pending inspection | To verify | See [SKILLS_AND_EXTENSIONS.md](SKILLS_AND_EXTENSIONS.md) | To verify | `.agents/skills/` | **Proposed (Not Installed)** | Must inspect `SKILL.md` & license first |
+| **11 Project-Local Agent Skills** | Compose/Arch/Room/M3/Motion/UI guardrails | Verified | Apache-2.0 / MIT | See [SKILLS_AND_EXTENSIONS.md](SKILLS_AND_EXTENSIONS.md) | Active | `.agents/skills/` | **Installed (Project-Local)** | Inspected & safety-scanned |

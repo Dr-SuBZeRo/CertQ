@@ -1,49 +1,52 @@
-# Skills & IDE Extensions Evaluation — CertQ
+# Skills, Plugins & IDE Extensions — CertQ
 
-- **Document Version:** 0.1.0-initial
+- **Document Version:** 0.2.0
 - **Owner:** SuBZeRo
-- **Status:** Audited & Evaluated (No Unapproved Skills or Extensions Installed)
+- **Status:** Installed & Verified (Project-Local Skills + Verified IDE Extensions)
 
 ---
 
-## 1. Installed IDE Extensions Audit (`~/.antigravity/extensions`)
+## 1. Installed Antigravity IDE Extensions (Verified via `antigravity-ide.cmd`)
 
-### Currently Installed (Relevant to CertQ)
-| Extension ID | Installed Version(s) | Relevance to CertQ |
+| Extension ID | Installed Version | Purpose for CertQ |
 | :--- | :--- | :--- |
-| `vscjava.vscode-gradle` | `3.17.2`, `3.17.3` | Gradle build file support |
-| `redhat.java` | `1.12.0` | JVM/Java language support |
-| `vscjava.vscode-java-pack` / `java-debug` / `java-test` / `java-dependency` | `0.31.0` / `0.59.0` / `0.45.0` / `0.27.4` | JVM tooling & test runner support |
-| `github.vscode-github-actions` | `0.31.0`, `0.31.5` | Future GitHub Actions workflow authoring |
-
-*(Other installed extensions for Dart/Flutter, Python, PHP, Go, Ruby, MSSQL, C/C++ are global and unrelated to CertQ.)*
-
-### Recommended Extensions to Evaluate for Milestone 2 (Not Installed Yet)
-| Capability | Candidate Extension / Publisher | Notes / Approval |
-| :--- | :--- | :--- |
-| **Kotlin Language** | Official/maintained Kotlin LSP extension (e.g., `fwcd.kotlin` or JetBrains/community maintained check) | **OPEN** — Verify current maintenance & telemetry before installing |
-| **YAML / XML / Markdown / Mermaid** | `redhat.vscode-yaml`, `redhat.vscode-xml`, `davidanson.vscode-markdownlint`, `bierner.markdown-mermaid` | **OPEN** — Helpful for Fastlane, Android XML manifests/resources, and docs |
+| `fwcd.kotlin` | `0.2.36` | Kotlin language support |
+| `vscjava.vscode-gradle` | `3.18.0` | Gradle build file support |
+| `redhat.java` | `1.59.0` | JVM/Java language support |
+| `vscjava.vscode-java-pack` (`java-debug`, `java-test`, `java-dependency`) | `0.31.2` | JVM tooling & test runner |
+| `redhat.vscode-yaml` | `2.0.0` | GitHub Actions & YAML configs |
+| `redhat.vscode-xml` | `0.31.0` | AndroidManifest, resources & backup XML rules |
+| `davidanson.vscode-markdownlint` | `0.63.1` | Markdown documentation linting |
+| `bierner.markdown-mermaid` | `1.32.1` | Mermaid diagram preview in docs |
+| `github.vscode-github-actions` | `0.32.3` | Future GitHub Actions workflow authoring |
 
 ---
 
-## 2. Existing Android-Relevant Skills (Already Available Globally)
+## 2. Installed Global Plugins & Skills
 
-- `android-cli` & `android-device-hub` & `compose-preview` (from `android-cli-plugin`)
-- `android-intent-security`, `android-permissions-security`, `play-policy-insights`, `r8-analyzer`, `testing-setup` (installed in `~/.gemini/config/skills`)
-- `retrieving-developer-knowledge` (from `google-developer-knowledge` plugin)
+- **Global Plugins:** `android-cli-plugin` (`android-cli`, `android-device-hub`, `compose-preview`), `google-developer-knowledge` (`retrieving-developer-knowledge` MCP), `agy-fast`, `superpowers`.
+- **Global Android Skills:** `adaptive`, `android-intent-security`, `android-permissions-security`, `play-policy-insights`, `r8-analyzer`, `testing-setup`.
 
 ---
 
-## 3. Candidate Skill Repositories Evaluated (Not Installed — Pending M1 Inspection)
+## 3. Project-Local Skills Installed (`.agents/skills/`)
 
-Per project rules, **none** of the external candidate skills were installed automatically. Before installing any into `.agents/skills/<skill-name>/SKILL.md`, each must have its `SKILL.md`, license, maintenance activity, and safety instructions inspected:
+All 11 skills below were inspected (`SKILL.md`, license, safety scan) and installed into `.agents/skills/<skill-name>/` without duplicating global skills:
 
-| Repository | Publisher | Focus Area | Preliminary Assessment | Status |
+| Skill Folder | Source Repository | Publisher | License | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| `github.com/android/skills` | Google (Official Android Team) | Official Android patterns, Compose, AGP migrations, architecture, performance | **High priority** — official publisher; inspect individual skills for M2 | **OPEN (Pending Inspection)** |
-| `github.com/GuillemRoca/agent-skills-android` | GuillemRoca | Kotlin/Compose lifecycle, architecture, testing | Useful complement; verify license & overlap with `android/skills` | **OPEN (Pending Inspection)** |
-| `github.com/skydashnet/material-design-3-ui-skill` | skydashnet | Material 3 tokens, accessibility, adaptive layouts | Relevant for `DESIGN_SYSTEM.md`; verify license & maintenance | **OPEN (Pending Inspection)** |
-| `github.com/asimawdah/material-expressive-skill` | asimawdah | Material 3 Expressive UI patterns | Check overlap with `material-design-3-ui-skill` to avoid duplication | **OPEN (Pending Inspection)** |
-| `github.com/AThevon/genjutsu` | AThevon | Motion design, Compose animations, anti-slop UI | Relevant for floating island nav & `Q` loader; verify license & safety | **OPEN (Pending Inspection)** |
-| `github.com/erkamyaman/unslopovich` | erkamyaman | Anti-AI-slop UI/code audit | Check overlap with `app-ui-slopless` & `genjutsu` | **OPEN (Pending Inspection)** |
-| `github.com/massipetro/app-ui-slopless` | massipetro | Anti-generic UI guardrails | Check overlap with `unslopovich` & `genjutsu` | **OPEN (Pending Inspection)** |
+| `jetpack-compose-performance` | `android/skills` | Google Android Team | Apache-2.0 | Compose performance & recomposition optimization |
+| `edge-to-edge` | `android/skills` | Google Android Team | Apache-2.0 | Adaptive edge-to-edge & gesture navigation insets |
+| `navigation-event` | `android/skills` | Google Android Team | Apache-2.0 | Predictive back & back gesture handling |
+| `android-architecture` | `GuillemRoca/agent-skills-android` | GuillemRoca | MIT | Clean Architecture / MVVM / Room / DataStore patterns |
+| `android-data-persistence` | `GuillemRoca/agent-skills-android` | GuillemRoca | MIT | Room & DataStore persistence patterns |
+| `android-accessibility` | `GuillemRoca/agent-skills-android` | GuillemRoca | MIT | TalkBack, WCAG contrast, touch targets, reduced motion |
+| `android-ui-engineering` | `GuillemRoca/agent-skills-android` | GuillemRoca | MIT | Compose UI engineering |
+| `material-design-3-ui` | `skydashnet/material-design-3-ui-skill` | skydashnet | MIT | Material Design 3 tokens, accessibility & adaptive layouts |
+| `compose-motion` | `AThevon/genjutsu` | AThevon | MIT | Compose animation foundations & spring physics |
+| `compose-graphics` | `AThevon/genjutsu` | AThevon | MIT | Compose `Canvas`/`DrawScope` & custom graphics (`Q` loader) |
+| `app-ui-slopless` | `massipetro/app-ui-slopless` | massipetro | MIT | Native Jetpack Compose anti-generic UI & accessibility audit |
+
+### Evaluated & Intentionally Excluded (Deduplication)
+- `asimawdah/material-expressive-skill` (MIT) — Overlaps with `material-design-3-ui`.
+- `erkamyaman/unslopovich` (`unslop-anything`, MIT) — Broad web+mobile scope; `app-ui-slopless` is specifically tailored to native Jetpack Compose & Material 3.

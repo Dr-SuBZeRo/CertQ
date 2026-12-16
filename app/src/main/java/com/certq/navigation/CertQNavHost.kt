@@ -115,6 +115,15 @@ fun CertQNavHost(
                 DoctorProfileSetupScreen(
                     doctor = state.primaryDoctor,
                     errors = doctorErrors,
+                    onResetErrors = { viewModel.resetDoctorErrors() },
+                    onClearFieldError = { fullName, qualification, council, regNo ->
+                        viewModel.clearDoctorFieldError(
+                            clearFullName = fullName,
+                            clearQualification = qualification,
+                            clearCouncil = council,
+                            clearRegNo = regNo,
+                        )
+                    },
                     onDraftPersist = { fullName, qualification, specialization, council, regNo, hprId, contact ->
                         viewModel.persistDoctorDraft(
                             fullName = fullName,
@@ -152,6 +161,14 @@ fun CertQNavHost(
                 InstituteProfileSetupScreen(
                     institute = state.primaryInstitute,
                     errors = instituteErrors,
+                    onResetErrors = { viewModel.resetInstituteErrors() },
+                    onClearFieldError = { name, address, contact ->
+                        viewModel.clearInstituteFieldError(
+                            clearName = name,
+                            clearAddress = address,
+                            clearContact = contact,
+                        )
+                    },
                     onDraftPersist = { name, address, contact, hfrId, cea, email, website ->
                         viewModel.persistInstituteDraft(
                             name = name,
@@ -239,6 +256,10 @@ fun CertQNavHost(
             composable(OnboardingStep.REVIEW.route) {
                 SetupReviewScreen(
                     state = state,
+                    onEditStep = { targetStep ->
+                        viewModel.setCurrentStep(targetStep)
+                        navController.navigate(targetStep.route)
+                    },
                     onBack = {
                         viewModel.setCurrentStep(OnboardingStep.SECURITY_PREFERENCES)
                         if (!navController.popBackStack()) {

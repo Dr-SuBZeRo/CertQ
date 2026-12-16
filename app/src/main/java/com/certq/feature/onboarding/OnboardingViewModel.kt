@@ -36,6 +36,42 @@ class OnboardingViewModel @Inject constructor(
     private val _instituteErrors = MutableStateFlow(InstituteValidationResult())
     val instituteErrors: StateFlow<InstituteValidationResult> = _instituteErrors.asStateFlow()
 
+    fun resetDoctorErrors() {
+        _doctorErrors.value = DoctorValidationResult()
+    }
+
+    fun clearDoctorFieldError(
+        clearFullName: Boolean = false,
+        clearQualification: Boolean = false,
+        clearCouncil: Boolean = false,
+        clearRegNo: Boolean = false,
+    ) {
+        val curr = _doctorErrors.value
+        _doctorErrors.value = curr.copy(
+            fullNameError = if (clearFullName) null else curr.fullNameError,
+            qualificationError = if (clearQualification) null else curr.qualificationError,
+            medicalCouncilError = if (clearCouncil) null else curr.medicalCouncilError,
+            registrationNumberError = if (clearRegNo) null else curr.registrationNumberError,
+        )
+    }
+
+    fun resetInstituteErrors() {
+        _instituteErrors.value = InstituteValidationResult()
+    }
+
+    fun clearInstituteFieldError(
+        clearName: Boolean = false,
+        clearAddress: Boolean = false,
+        clearContact: Boolean = false,
+    ) {
+        val curr = _instituteErrors.value
+        _instituteErrors.value = curr.copy(
+            nameError = if (clearName) null else curr.nameError,
+            addressError = if (clearAddress) null else curr.addressError,
+            contactError = if (clearContact) null else curr.contactError,
+        )
+    }
+
     fun setCurrentStep(step: OnboardingStep) {
         viewModelScope.launch {
             repository.setCurrentStep(step)

@@ -13,7 +13,11 @@
 - **Developer Attribution:** `by ❤️ SuBZeRo`
 - **Square App Icon:** [`assets/branding/icon/icon.png`](../../assets/branding/icon/icon.png)
 - **Horizontal Logo:** [`assets/branding/logo/logo.png`](../../assets/branding/logo/logo.png)
-- **Resource Copies:** Optimized density/adaptive launcher icons and transparent-background `certq_logo.png` + splash-safe `certq_splash_icon.png` reside in `app/src/main/res/`; authoritative source files in `assets/branding/` remain untouched.
+- **Resource Copies:**
+  - **Native Splash (`drawable-nodpi/certq_splash_icon.png`):** `512×512` transparent PNG generated from `assets/branding/icon/icon.png` scaled to `0.54` so the entire rounded-square emblem, stethoscope, and `CertQ` mark sit cleanly inside Android 12+'s `66.6%` circular safe zone without clipping. Never place the horizontal wordmark on the native splash screen.
+  - **Welcome Screen (`drawable-nodpi/certq_welcome_icon.png`):** `360×360` transparent PNG generated from `assets/branding/icon/icon.png` with outer black corners removed, displayed at `108 dp` with generous whitespace above the `CertQ` title and tagline.
+  - **Launcher Icons:** Adaptive icon (`mipmap-anydpi-v26/ic_launcher*.xml`) + density-scaled `mdpi`–`xxxhdpi` resources.
+  - Authoritative source files in `assets/branding/` remain untouched.
 - **Prohibited Branding:** Never mention "Q Apps" anywhere in the application.
 
 ---
@@ -29,8 +33,10 @@
 | **Graphite** | `#263442` | Primary body text & high-contrast dark foreground on light surfaces |
 | **Clinical Green** | `#16866A` | Verified / completion / enabled status feedback |
 
-### Light & Dark Contrast Rules
-- Screens **must** consume `MaterialTheme.colorScheme` and `CertQTheme.colors` (`infoSurface`/`onInfoSurface`, `warningSurface`/`onWarningSurface`, `successSurface`/`onSuccessSurface`, `selectedSurface`/`onSelectedSurface`, `subtleBorder`, `mutedText`).
+### Light & Dark Contrast & Restraint Rules
+- **Clinical Restraint:** CertQ must look like serious medical practice software — calm blue and grey hierarchy, minimal decorative elements, and no generic AI-template card grids or bright cyan buttons everywhere.
+- **Primary vs. Accent:** Use **Clinical Blue (`#1769AA`)** for primary actions in both light and dark themes (`5.8:1` with white text). Reserve **Aqua Accent (`#20A7CF` / `#5FB8D9`)** for subtle interactive emphasis, selected navigation, and progress indicators.
+- Screens **must** consume `MaterialTheme.colorScheme` and `CertQTheme.colors` (`infoSurface`/`onInfoSurface`, `warningSurface`/`onWarningSurface`, `successSurface`/`onSuccessSurface`, `selectedSurface`/`onSelectedSurface`, `subtleBorder`, `mutedText`, `interactiveAccent`).
 - Never hardcode light surfaces (e.g., `IceSurface`) or dark text (e.g., `MidnightMedicalBlue`) without paired foreground/background tokens in Dark Mode.
 - Normal text must achieve **>= 4.5:1** contrast; large text must meet WCAG AA contrast.
 
@@ -74,9 +80,11 @@
 ## 6. Surface, Shape, Icon & List Rules (`CertQComponents.kt`)
 
 - **Shapes:** `small = 8 dp`, `medium = 12 dp` (cards/buttons), `large = 16 dp`, `pill = 28 dp` (floating nav).
-- **Elevation & Borders:** Subtle `2 dp` elevation on cards with `1 dp` tinted neutral border (`subtleBorder`), avoiding dark shadow smudges and excessive card nesting.
+- **Surface & Card Rules:** Use `CertQCard` (`0 dp` elevation, `0.8 dp` hairline `subtleBorder`) sparingly for genuine summary groups (e.g., Active Practitioner & Institute, Review sections). Do **not** wrap simple headings/paragraphs, empty states (`CertQEmptyState`), or structured workflow/settings lists (`CertQListRow` + `HorizontalDivider`) in redundant rounded card boxes.
+- **Callouts (`CertQInfoPanel`):** Use a `3 dp` left accent strip on a tinted neutral surface with no outer box border.
+- **Status Indicators (`CertQStatusBadge`):** Use understated inline dot + `14 sp` text rather than loud pill badges.
 - **Icons:** Material Rounded (`Icons.Rounded.*`) single consistent icon family (`18 dp` small, `22 dp` nav, `24 dp` standard). Never use emoji as functional application icons.
-- **Lists & Tables (`CertQListRow`):** Subtle `HorizontalDivider` row separators (no heavy grid borders), right-aligned numerical trailing columns, restrained `CertQStatusBadge`, and secondary row actions inside a three-dot overflow `DropdownMenu` anchored to its control.
+- **Lists & Tables (`CertQListRow`):** Subtle `HorizontalDivider` row separators (no heavy grid borders), right-aligned numerical trailing columns, and secondary row actions inside a three-dot overflow `DropdownMenu` anchored to its control.
 
 ---
 

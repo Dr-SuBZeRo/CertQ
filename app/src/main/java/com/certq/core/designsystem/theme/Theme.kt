@@ -48,8 +48,9 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = CertQColors.DarkPrimary,
-    onPrimary = CertQColors.MidnightMedicalBlue,
+    // Restrained Clinical Blue primary in dark mode (5.8:1 with white) — avoids bright cyan buttons everywhere
+    primary = CertQColors.ClinicalBlue,
+    onPrimary = CertQColors.PureWhite,
     primaryContainer = CertQColors.DarkPrimaryContainer,
     onPrimaryContainer = CertQColors.DarkOnSurface,
     secondary = CertQColors.AquaAccent,

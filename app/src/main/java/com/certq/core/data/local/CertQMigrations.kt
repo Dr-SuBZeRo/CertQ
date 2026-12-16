@@ -75,4 +75,26 @@ object CertQMigrations {
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_certificates_replacedByCertificateId` ON `certificates` (`replacedByCertificateId`)")
         }
     }
+
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `institutes` ADD COLUMN `logoPath` TEXT")
+            db.execSQL("ALTER TABLE `institutes` ADD COLUMN `customHeaderPath` TEXT")
+
+            db.execSQL("ALTER TABLE `departments` ADD COLUMN `normalizedName` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("UPDATE `departments` SET `normalizedName` = LOWER(TRIM(`name`))")
+            db.execSQL("ALTER TABLE `departments` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE `departments` SET `updatedAt` = `createdAt`")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_departments_instituteId_normalizedName` ON `departments` (`instituteId`, `normalizedName`)")
+        }
+    }
+
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `doctors` ADD COLUMN `medicalCouncilId` TEXT")
+            db.execSQL("ALTER TABLE `doctors` ADD COLUMN `registrationDate` TEXT")
+            db.execSQL("ALTER TABLE `doctors` ADD COLUMN `email` TEXT")
+            db.execSQL("ALTER TABLE `doctors` ADD COLUMN `photoPath` TEXT")
+        }
+    }
 }

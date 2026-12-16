@@ -12,33 +12,33 @@ object CertQColors {
     val Graphite = Color(0xFF263442)
     val ClinicalGreen = Color(0xFF16866A)
 
-    // Accessible Light Neutrals & Semantic Tints
+    // Restrained Light Neutrals & Semantic Tints
     val PureWhite = Color(0xFFFFFFFF)
-    val OffWhiteSurface = Color(0xFFF7FAFD)
-    val SubtleBorder = Color(0xFFC8DAE8)
-    val MutedGraphite = Color(0xFF4B5D6E) // >= 4.5:1 on OffWhiteSurface & IceSurface
-    val SoftBlueContainer = Color(0xFFD8E9F7)
-    val SoftAquaContainer = Color(0xFFD7F0F8)
-    val SoftGreenContainer = Color(0xFFD7F0E9)
+    val OffWhiteSurface = Color(0xFFF8FAFC)
+    val SubtleBorder = Color(0xFFD5E1EB)
+    val MutedGraphite = Color(0xFF526373) // >= 4.5:1 on OffWhiteSurface & IceSurface
+    val SoftBlueContainer = Color(0xFFE3EFF8)
+    val SoftAquaContainer = Color(0xFFE1F3F8)
+    val SoftGreenContainer = Color(0xFFE2F2ED)
     val DarkGreenText = Color(0xFF0E5A47)
     val ClinicalError = Color(0xFFB3261E)
     val SoftErrorContainer = Color(0xFFF9DEDC)
-    val ClinicalAmber = Color(0xFF92400E)
-    val SoftAmberContainer = Color(0xFFFEF3C7)
+    val ClinicalAmber = Color(0xFF8A4B08)
+    val SoftAmberContainer = Color(0xFFFEF6E6)
 
-    // Accessible Dark Surfaces & Semantic Tints
-    val DarkBackground = Color(0xFF0D1721)
-    val DarkSurface = Color(0xFF132230)
-    val DarkSurfaceVariant = Color(0xFF1B2E40)
-    val DarkBorder = Color(0xFF2B4156)
-    val DarkOnSurface = Color(0xFFEAF1F8)
-    val DarkMutedText = Color(0xFFACC0D3) // >= 4.5:1 on DarkBackground & DarkSurface
-    val DarkPrimary = Color(0xFF5BC4E6)
-    val DarkPrimaryContainer = Color(0xFF16436E)
-    val DarkWarningContainer = Color(0xFF3B2A10)
-    val DarkWarningText = Color(0xFFFCD34D)
-    val DarkSuccessContainer = Color(0xFF0E382D)
-    val DarkSuccessText = Color(0xFF6EE7B7)
+    // Restrained Dark Surfaces & Semantic Tints
+    val DarkBackground = Color(0xFF0F1720)
+    val DarkSurface = Color(0xFF162330)
+    val DarkSurfaceVariant = Color(0xFF1D2D3E)
+    val DarkBorder = Color(0xFF2A3D50)
+    val DarkOnSurface = Color(0xFFE8EFF6)
+    val DarkMutedText = Color(0xFF9FB2C5) // >= 4.5:1 on DarkBackground & DarkSurface
+    val DarkInteractiveAccent = Color(0xFF5FB8D9)
+    val DarkPrimaryContainer = Color(0xFF173A5E)
+    val DarkWarningContainer = Color(0xFF2B2214)
+    val DarkWarningText = Color(0xFFF2C97D)
+    val DarkSuccessContainer = Color(0xFF132E27)
+    val DarkSuccessText = Color(0xFF6CD4B5)
     val DarkError = Color(0xFFF2B8B5)
     val DarkErrorContainer = Color(0xFF601410)
 }
@@ -55,6 +55,7 @@ data class CertQExtendedColors(
     val onSelectedSurface: Color,
     val subtleBorder: Color,
     val mutedText: Color,
+    val interactiveAccent: Color,
     val disabledContainer: Color,
     val disabledContent: Color,
 )
@@ -70,12 +71,13 @@ val LightExtendedColors = CertQExtendedColors(
     onSelectedSurface = CertQColors.MidnightMedicalBlue,
     subtleBorder = CertQColors.SubtleBorder,
     mutedText = CertQColors.MutedGraphite,
-    disabledContainer = Color(0xFFE3E9EF),
-    disabledContent = Color(0xFF6C7B8A),
+    interactiveAccent = CertQColors.ClinicalBlue,
+    disabledContainer = Color(0xFFE5EBF0),
+    disabledContent = Color(0xFF6E7E8D),
 )
 
 val DarkExtendedColors = CertQExtendedColors(
-    infoSurface = CertQColors.DarkSurfaceVariant,
+    infoSurface = CertQColors.DarkSurface,
     onInfoSurface = CertQColors.DarkOnSurface,
     warningSurface = CertQColors.DarkWarningContainer,
     onWarningSurface = CertQColors.DarkWarningText,
@@ -85,6 +87,7 @@ val DarkExtendedColors = CertQExtendedColors(
     onSelectedSurface = CertQColors.DarkOnSurface,
     subtleBorder = CertQColors.DarkBorder,
     mutedText = CertQColors.DarkMutedText,
-    disabledContainer = Color(0xFF1E2B38),
+    interactiveAccent = CertQColors.DarkInteractiveAccent,
+    disabledContainer = Color(0xFF1F2B37),
     disabledContent = Color(0xFF7B8E9F),
 )

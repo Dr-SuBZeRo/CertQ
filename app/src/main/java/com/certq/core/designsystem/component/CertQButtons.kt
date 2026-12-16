@@ -108,11 +108,11 @@ fun CertQSecondaryButton(
         shape = MaterialTheme.shapes.medium,
         border = BorderStroke(
             width = 1.dp,
-            color = if (effectiveEnabled) MaterialTheme.colorScheme.primary else ext.subtleBorder,
+            color = if (effectiveEnabled) ext.subtleBorder else ext.disabledContainer,
         ),
         contentPadding = PaddingValues(horizontal = CertQSpacing.medium, vertical = CertQSpacing.small),
         colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = MaterialTheme.colorScheme.primary,
+            contentColor = ext.interactiveAccent,
             disabledContentColor = ext.disabledContent,
         ),
         modifier = modifier
@@ -159,7 +159,7 @@ fun CertQGhostButton(
         shape = MaterialTheme.shapes.medium,
         contentPadding = PaddingValues(horizontal = CertQSpacing.medium, vertical = CertQSpacing.small),
         colors = ButtonDefaults.textButtonColors(
-            contentColor = MaterialTheme.colorScheme.primary,
+            contentColor = ext.interactiveAccent,
             disabledContentColor = ext.disabledContent,
         ),
         modifier = modifier

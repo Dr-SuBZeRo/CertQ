@@ -265,7 +265,11 @@ class CertQDatabaseAndMigrationTest {
         helper.writableDatabase.close()
 
         val migratedDb = Room.databaseBuilder(context, CertQDatabase::class.java, dbName)
-            .addMigrations(CertQMigrations.MIGRATION_1_2)
+            .addMigrations(
+                CertQMigrations.MIGRATION_1_2,
+                CertQMigrations.MIGRATION_2_3,
+                CertQMigrations.MIGRATION_3_4,
+            )
             .allowMainThreadQueries()
             .build()
 

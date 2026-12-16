@@ -57,6 +57,17 @@ class SetupValidatorsTest {
             contactNumber = "+91 98765-43210",
         )
         assertTrue(formattedPhoneResult.isValid)
+
+        val invalidEmailWeb = SetupValidators.validateInstitute(
+            name = "City Clinic",
+            address = "MG Road, Bengaluru",
+            contactNumber = "9876543210",
+            email = "bad-email",
+            website = "not a url",
+        )
+        assertFalse(invalidEmailWeb.isValid)
+        assertNotNull(invalidEmailWeb.emailError)
+        assertNotNull(invalidEmailWeb.websiteError)
     }
 
     @Test

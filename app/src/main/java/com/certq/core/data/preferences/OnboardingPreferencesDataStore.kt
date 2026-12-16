@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.certq.core.domain.model.OnboardingStep
@@ -25,6 +26,8 @@ data class OnboardingPreferencesState(
     val currentStep: OnboardingStep = OnboardingStep.WELCOME,
     val onboardingCompleted: Boolean = false,
     val hasEnteredApp: Boolean = false,
+    val activeInstituteId: Long? = null,
+    val activeDoctorId: Long? = null,
     val signatureMode: SignatureMode = SignatureMode.MANUAL_PRINT_AND_SIGN,
     val appLockPreferred: Boolean = false,
     val biometricPreferred: Boolean = false,
@@ -39,6 +42,8 @@ class OnboardingPreferencesDataStore @Inject constructor(
         val CURRENT_STEP = stringPreferencesKey("current_step")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val HAS_ENTERED_APP = booleanPreferencesKey("has_entered_app")
+        val ACTIVE_INSTITUTE_ID = longPreferencesKey("active_institute_id")
+        val ACTIVE_DOCTOR_ID = longPreferencesKey("active_doctor_id")
         val SIGNATURE_MODE = stringPreferencesKey("signature_mode")
         val APP_LOCK_PREFERRED = booleanPreferencesKey("app_lock_preferred")
         val BIOMETRIC_PREFERRED = booleanPreferencesKey("biometric_preferred")
@@ -55,6 +60,8 @@ class OnboardingPreferencesDataStore @Inject constructor(
             currentStep = step,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             hasEnteredApp = prefs[Keys.HAS_ENTERED_APP] ?: false,
+            activeInstituteId = prefs[Keys.ACTIVE_INSTITUTE_ID],
+            activeDoctorId = prefs[Keys.ACTIVE_DOCTOR_ID],
             signatureMode = sigMode,
             appLockPreferred = prefs[Keys.APP_LOCK_PREFERRED] ?: false,
             biometricPreferred = prefs[Keys.BIOMETRIC_PREFERRED] ?: false,
@@ -68,6 +75,26 @@ class OnboardingPreferencesDataStore @Inject constructor(
 
     suspend fun setHasEnteredApp(entered: Boolean) {
         context.certqDataStore.edit { it[Keys.HAS_ENTERED_APP] = entered }
+    }
+
+    suspend fun setActiveInstituteId(instituteId: Long?) {
+        context.certqDataStore.edit { prefs ->
+            if (instituteId == null) {
+                prefs.remove(Keys.ACTIVE_INSTITUTE_ID)
+            } else {
+                prefs[Keys.ACTIVE_INSTITUTE_ID] = instituteId
+            }
+        }
+    }
+
+    suspend fun setActiveDoctorId(doctorId: Long?) {
+        context.certqDataStore.edit { prefs ->
+            if (doctorId == null) {
+                prefs.remove(Keys.ACTIVE_DOCTOR_ID)
+            } else {
+                prefs[Keys.ACTIVE_DOCTOR_ID] = doctorId
+            }
+        }
     }
 
     suspend fun saveSignatureMode(mode: SignatureMode) {

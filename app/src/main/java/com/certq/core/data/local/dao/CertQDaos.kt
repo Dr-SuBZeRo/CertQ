@@ -20,14 +20,42 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface InstituteDao {
-    @Query("SELECT * FROM institutes WHERE isArchived = 0 ORDER BY id ASC")
+    @Query("SELECT * FROM institutes WHERE isArchived = 0 ORDER BY name ASC")
     fun observeActiveInstitutes(): Flow<List<InstituteEntity>>
+
+    @Query(
+        "SELECT * FROM institutes WHERE isArchived = 0 AND " +
+            "(name LIKE '%' || :query || '%' OR address LIKE '%' || :query || '%' OR contactNumber LIKE '%' || :query || '%') " +
+            "ORDER BY name ASC",
+    )
+    fun searchActive(query: String): Flow<List<InstituteEntity>>
 
     @Query("SELECT * FROM institutes WHERE isArchived = 0 ORDER BY id ASC LIMIT 1")
     suspend fun getPrimaryInstitute(): InstituteEntity?
 
     @Query("SELECT * FROM institutes WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): InstituteEntity?
+
+    @Query("SELECT * FROM institutes WHERE id = :id LIMIT 1")
+    fun observeById(id: Long): Flow<InstituteEntity?>
+
+    @Query("SELECT COUNT(*) FROM certificates WHERE instituteId = :instituteId")
+    suspend fun countLinkedCertificates(instituteId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM departments WHERE instituteId = :instituteId")
+    suspend fun countLinkedDepartments(instituteId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM doctor_institute_associations WHERE instituteId = :instituteId")
+    suspend fun countLinkedAssociations(instituteId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM certificate_templates WHERE instituteId = :instituteId")
+    suspend fun countLinkedTemplates(instituteId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM certificate_numbering_configs WHERE instituteId = :instituteId")
+    suspend fun countLinkedNumberingConfigs(instituteId: Long): Int
+
+    @Query("DELETE FROM institutes WHERE id = :id")
+    suspend fun deleteById(id: Long)
 
     @Upsert
     suspend fun upsert(institute: InstituteEntity): Long
@@ -41,8 +69,36 @@ interface DepartmentDao {
     @Query("SELECT * FROM departments WHERE instituteId = :instituteId AND isArchived = 0 ORDER BY name ASC")
     fun observeByInstitute(instituteId: Long): Flow<List<DepartmentEntity>>
 
+    @Query(
+        "SELECT * FROM departments WHERE instituteId = :instituteId AND isArchived = 0 " +
+            "AND name LIKE '%' || :query || '%' ORDER BY name ASC",
+    )
+    fun searchByInstitute(instituteId: Long, query: String): Flow<List<DepartmentEntity>>
+
     @Query("SELECT * FROM departments WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): DepartmentEntity?
+
+    @Query("SELECT * FROM departments WHERE id = :id LIMIT 1")
+    fun observeById(id: Long): Flow<DepartmentEntity?>
+
+    @Query(
+        "SELECT COUNT(*) FROM departments " +
+            "WHERE instituteId = :instituteId AND normalizedName = :normalizedName AND isArchived = 0 AND id != :excludeId",
+    )
+    suspend fun countActiveWithNormalizedName(
+        instituteId: Long,
+        normalizedName: String,
+        excludeId: Long = 0L,
+    ): Int
+
+    @Query("SELECT COUNT(*) FROM certificates WHERE departmentId = :departmentId")
+    suspend fun countLinkedCertificates(departmentId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM doctor_institute_associations WHERE departmentId = :departmentId")
+    suspend fun countLinkedAssociations(departmentId: Long): Int
+
+    @Query("DELETE FROM departments WHERE id = :id")
+    suspend fun deleteById(id: Long)
 
     @Upsert
     suspend fun upsert(department: DepartmentEntity): Long
@@ -50,8 +106,48 @@ interface DepartmentDao {
 
 @Dao
 interface DoctorDao {
-    @Query("SELECT * FROM doctors WHERE isArchived = 0 ORDER BY id ASC")
+    @Query("SELECT * FROM doctors WHERE isArchived = 0 ORDER BY fullName ASC")
     fun observeActiveDoctors(): Flow<List<DoctorEntity>>
+
+    @Query(
+        "SELECT * FROM doctors WHERE isArchived = 0 AND " +
+            "(fullName LIKE '%' || :query || '%' OR qualification LIKE '%' || :query || '%' " +
+            "OR medicalCouncil LIKE '%' || :query || '%' OR registrationNumber LIKE '%' || :query || '%') " +
+            "ORDER BY fullName ASC",
+    )
+    fun searchDoctors(query: String): Flow<List<DoctorEntity>>
+
+    @Query("SELECT * FROM doctors WHERE id = :id LIMIT 1")
+    fun observeById(id: Long): Flow<DoctorEntity?>
+
+    @Query("SELECT * FROM doctor_institute_associations WHERE doctorId = :doctorId ORDER BY isPrimary DESC, id ASC")
+    fun observeAssociationsForDoctor(doctorId: Long): Flow<List<DoctorInstituteAssociationEntity>>
+
+    @Query("SELECT COUNT(*) FROM certificates WHERE doctorId = :doctorId")
+    suspend fun countLinkedCertificates(doctorId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM doctor_institute_associations WHERE doctorId = :doctorId")
+    suspend fun countLinkedAssociations(doctorId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM certificates WHERE doctorId = :doctorId AND instituteId = :instituteId")
+    suspend fun countLinkedCertificatesForAssociation(doctorId: Long, instituteId: Long): Int
+
+    @Query("DELETE FROM doctors WHERE id = :doctorId")
+    suspend fun deleteDoctorById(doctorId: Long)
+
+    @Query("DELETE FROM doctor_institute_associations WHERE id = :associationId")
+    suspend fun deleteAssociationById(associationId: Long)
+
+    @Query(
+        "SELECT d.* FROM doctors d " +
+            "INNER JOIN doctor_institute_associations a ON d.id = a.doctorId " +
+            "WHERE a.instituteId = :instituteId AND a.isActive = 1 AND d.isArchived = 0 " +
+            "ORDER BY a.isPrimary DESC, d.fullName ASC",
+    )
+    fun observeDoctorsForInstitute(instituteId: Long): Flow<List<DoctorEntity>>
+
+    @Query("SELECT * FROM doctor_institute_associations WHERE instituteId = :instituteId AND isActive = 1")
+    fun observeAssociationsForInstitute(instituteId: Long): Flow<List<DoctorInstituteAssociationEntity>>
 
     @Query("SELECT * FROM doctors WHERE isArchived = 0 ORDER BY id ASC LIMIT 1")
     suspend fun getPrimaryDoctor(): DoctorEntity?
@@ -107,6 +203,12 @@ interface CertificateDao {
 
     @Query("SELECT * FROM certificates WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): CertificateEntity?
+
+    @Query("SELECT COUNT(*) FROM certificates WHERE instituteId = :instituteId AND status = 'DRAFT'")
+    suspend fun countDraftsForInstitute(instituteId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM certificates WHERE doctorId = :doctorId AND status = 'DRAFT'")
+    suspend fun countDraftsForDoctor(doctorId: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(certificate: CertificateEntity): Long

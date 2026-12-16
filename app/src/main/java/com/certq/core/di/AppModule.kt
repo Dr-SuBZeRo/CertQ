@@ -36,8 +36,11 @@ object AppModule {
             context,
             CertQDatabase::class.java,
             "certq.db",
-        ).addMigrations(CertQMigrations.MIGRATION_1_2)
-            .build()
+        ).addMigrations(
+            CertQMigrations.MIGRATION_1_2,
+            CertQMigrations.MIGRATION_2_3,
+            CertQMigrations.MIGRATION_3_4,
+        ).build()
     }
 
     @Provides fun provideInstituteDao(db: CertQDatabase): InstituteDao = db.instituteDao()

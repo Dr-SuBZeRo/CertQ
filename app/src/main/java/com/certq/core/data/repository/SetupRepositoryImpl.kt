@@ -40,8 +40,10 @@ class SetupRepositoryImpl @Inject constructor(
         doctorDao.observeActiveDoctors(),
         instituteDao.observeActiveInstitutes(),
     ) { prefs, doctors, institutes ->
-        val doctor = doctors.firstOrNull()
-        val institute = institutes.firstOrNull()
+        val activeDocId = prefs.activeDoctorId
+        val doctor = activeDocId?.let { id -> doctors.firstOrNull { it.id == id } }
+        val activeId = prefs.activeInstituteId
+        val institute = activeId?.let { id -> institutes.firstOrNull { it.id == id } }
         val numbering = institute?.let { numberingConfigDao.getForInstitute(it.id) }
         val ready = doctor != null && institute != null && SetupValidators.canIssueCertificates(
             doctorFullName = doctor.fullName,
@@ -98,6 +100,9 @@ class SetupRepositoryImpl @Inject constructor(
         )
         val upsertResult = doctorDao.upsert(entity)
         val doctorId = existing?.id ?: upsertResult
+        if (existing == null && doctorId > 0L) {
+            prefsDataStore.setActiveDoctorId(doctorId)
+        }
         if (recordAudit && doctorId > 0L) {
             auditHistoryDao.insert(
                 AuditHistoryEntity(
@@ -139,6 +144,9 @@ class SetupRepositoryImpl @Inject constructor(
         )
         val upsertResult = instituteDao.upsert(entity)
         val instituteId = existing?.id ?: upsertResult
+        if (existing == null && instituteId > 0L) {
+            prefsDataStore.setActiveInstituteId(instituteId)
+        }
         val primaryDoctor = doctorDao.getPrimaryDoctor()
         if (primaryDoctor != null && instituteId > 0L) {
             doctorDao.upsertAssociation(

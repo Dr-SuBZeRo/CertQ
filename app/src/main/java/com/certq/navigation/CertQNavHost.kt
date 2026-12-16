@@ -10,10 +10,12 @@ import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.certq.core.data.repository.SetupSummaryState
 import com.certq.core.designsystem.component.CertQProgressIndicator
 import com.certq.core.designsystem.component.FloatingIslandNavBar
@@ -24,6 +26,11 @@ import com.certq.feature.main.HomeScreen
 import com.certq.feature.main.MoreScreen
 import com.certq.feature.main.NewCertificateScreen
 import com.certq.feature.main.PatientsScreen
+import com.certq.feature.doctors.AddEditDoctorScreen
+import com.certq.feature.doctors.DoctorAssociationScreen
+import com.certq.feature.doctors.DoctorDetailsScreen
+import com.certq.feature.doctors.DoctorListScreen
+import com.certq.feature.doctors.DoctorViewModel
 import com.certq.feature.onboarding.DoctorProfileSetupScreen
 import com.certq.feature.onboarding.InstituteProfileSetupScreen
 import com.certq.feature.onboarding.NumberingConfigSetupScreen
@@ -32,6 +39,12 @@ import com.certq.feature.onboarding.SecurityPreferencesSetupScreen
 import com.certq.feature.onboarding.SetupReviewScreen
 import com.certq.feature.onboarding.SignatureConfigSetupScreen
 import com.certq.feature.onboarding.WelcomeScreen
+import com.certq.feature.organization.AddEditDepartmentScreen
+import com.certq.feature.organization.AddEditInstituteScreen
+import com.certq.feature.organization.DepartmentListScreen
+import com.certq.feature.organization.InstituteDetailsScreen
+import com.certq.feature.organization.InstituteListScreen
+import com.certq.feature.organization.OrganizationViewModel
 
 fun resolveResumeSetupRoute(state: SetupSummaryState): String {
     val saved = state.prefs.currentStep
@@ -45,8 +58,12 @@ fun resolveResumeSetupRoute(state: SetupSummaryState): String {
 @Composable
 fun CertQNavHost(
     viewModel: OnboardingViewModel = hiltViewModel(),
+    orgViewModel: OrganizationViewModel = hiltViewModel(),
+    doctorViewModel: DoctorViewModel = hiltViewModel(),
 ) {
     val setupState by viewModel.setupState.collectAsStateWithLifecycle()
+    val activeInstituteState by orgViewModel.activeInstituteState.collectAsStateWithLifecycle()
+    val activeDoctorState by doctorViewModel.activeDoctorState.collectAsStateWithLifecycle()
     val doctorErrors by viewModel.doctorErrors.collectAsStateWithLifecycle()
     val instituteErrors by viewModel.instituteErrors.collectAsStateWithLifecycle()
 
@@ -279,7 +296,11 @@ fun CertQNavHost(
             composable(TopLevelDestination.HOME.route) {
                 HomeScreen(
                     setupState = state,
+                    activeInstituteState = activeInstituteState,
+                    activeDoctorState = activeDoctorState,
                     onResumeSetup = navigateToResumeSetup,
+                    onManageInstitutes = { navController.navigate("organization/institutes") },
+                    onManageDoctors = { navController.navigate("doctors/list") },
                     onOpenNewCertificate = {
                         navController.navigate(TopLevelDestination.NEW_CERTIFICATE.route) {
                             launchSingleTop = true
@@ -308,8 +329,136 @@ fun CertQNavHost(
             composable(TopLevelDestination.MORE.route) {
                 MoreScreen(
                     setupState = state,
+                    activeInstituteState = activeInstituteState,
+                    activeDoctorState = activeDoctorState,
                     onResumeSetup = navigateToResumeSetup,
+                    onManageInstitutes = { navController.navigate("organization/institutes") },
+                    onManageDepartments = { instId -> navController.navigate("organization/departments/$instId") },
+                    onManageDoctors = { navController.navigate("doctors/list") },
                     contentPadding = innerPadding,
+                )
+            }
+
+            composable("organization/institutes") {
+                InstituteListScreen(
+                    viewModel = orgViewModel,
+                    onBack = { navController.popBackStack() },
+                    onAddInstitute = { navController.navigate("organization/institute/edit") },
+                    onOpenDetails = { instId -> navController.navigate("organization/institute/details/$instId") },
+                    onEditInstitute = { instId -> navController.navigate("organization/institute/edit?instituteId=$instId") },
+                )
+            }
+
+            composable(
+                route = "organization/institute/edit?instituteId={instituteId}",
+                arguments = listOf(navArgument("instituteId") { type = NavType.LongType; defaultValue = -1L }),
+            ) { entry ->
+                val rawId = entry.arguments?.getLong("instituteId") ?: -1L
+                AddEditInstituteScreen(
+                    instituteId = rawId.takeIf { it > 0L },
+                    viewModel = orgViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(
+                route = "organization/institute/details/{instituteId}",
+                arguments = listOf(navArgument("instituteId") { type = NavType.LongType }),
+            ) { entry ->
+                val instId = entry.arguments?.getLong("instituteId") ?: return@composable
+                InstituteDetailsScreen(
+                    instituteId = instId,
+                    viewModel = orgViewModel,
+                    onBack = { navController.popBackStack() },
+                    onEditInstitute = { id -> navController.navigate("organization/institute/edit?instituteId=$id") },
+                    onManageDepartments = { id -> navController.navigate("organization/departments/$id") },
+                    onAddDepartment = { id -> navController.navigate("organization/department/edit/$id") },
+                    onAssignDoctor = { id -> navController.navigate("doctors/associate?instituteId=$id") },
+                    onOpenDoctor = { docId -> navController.navigate("doctors/details/$docId") },
+                )
+            }
+
+            composable("doctors/list") {
+                DoctorListScreen(
+                    viewModel = doctorViewModel,
+                    onBack = { navController.popBackStack() },
+                    onAddDoctor = { navController.navigate("doctors/edit") },
+                    onOpenDetails = { docId -> navController.navigate("doctors/details/$docId") },
+                    onEditDoctor = { docId -> navController.navigate("doctors/edit?doctorId=$docId") },
+                )
+            }
+
+            composable(
+                route = "doctors/edit?doctorId={doctorId}",
+                arguments = listOf(navArgument("doctorId") { type = NavType.LongType; defaultValue = -1L }),
+            ) { entry ->
+                val rawId = entry.arguments?.getLong("doctorId") ?: -1L
+                AddEditDoctorScreen(
+                    doctorId = rawId.takeIf { it > 0L },
+                    viewModel = doctorViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(
+                route = "doctors/details/{doctorId}",
+                arguments = listOf(navArgument("doctorId") { type = NavType.LongType }),
+            ) { entry ->
+                val docId = entry.arguments?.getLong("doctorId") ?: return@composable
+                DoctorDetailsScreen(
+                    doctorId = docId,
+                    viewModel = doctorViewModel,
+                    onBack = { navController.popBackStack() },
+                    onEditDoctor = { id -> navController.navigate("doctors/edit?doctorId=$id") },
+                    onAddAssociation = { id -> navController.navigate("doctors/associate?doctorId=$id") },
+                )
+            }
+
+            composable(
+                route = "doctors/associate?doctorId={doctorId}&instituteId={instituteId}",
+                arguments = listOf(
+                    navArgument("doctorId") { type = NavType.LongType; defaultValue = -1L },
+                    navArgument("instituteId") { type = NavType.LongType; defaultValue = -1L },
+                ),
+            ) { entry ->
+                val docId = (entry.arguments?.getLong("doctorId") ?: -1L).takeIf { it > 0L }
+                val instId = (entry.arguments?.getLong("instituteId") ?: -1L).takeIf { it > 0L }
+                DoctorAssociationScreen(
+                    fixedDoctorId = docId,
+                    fixedInstituteId = instId,
+                    viewModel = doctorViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(
+                route = "organization/departments/{instituteId}",
+                arguments = listOf(navArgument("instituteId") { type = NavType.LongType }),
+            ) { entry ->
+                val instId = entry.arguments?.getLong("instituteId") ?: return@composable
+                DepartmentListScreen(
+                    instituteId = instId,
+                    viewModel = orgViewModel,
+                    onBack = { navController.popBackStack() },
+                    onAddDepartment = { navController.navigate("organization/department/edit/$instId") },
+                    onEditDepartment = { deptId -> navController.navigate("organization/department/edit/$instId?departmentId=$deptId") },
+                )
+            }
+
+            composable(
+                route = "organization/department/edit/{instituteId}?departmentId={departmentId}",
+                arguments = listOf(
+                    navArgument("instituteId") { type = NavType.LongType },
+                    navArgument("departmentId") { type = NavType.LongType; defaultValue = -1L },
+                ),
+            ) { entry ->
+                val instId = entry.arguments?.getLong("instituteId") ?: return@composable
+                val rawDeptId = entry.arguments?.getLong("departmentId") ?: -1L
+                AddEditDepartmentScreen(
+                    instituteId = instId,
+                    departmentId = rawDeptId.takeIf { it > 0L },
+                    viewModel = orgViewModel,
+                    onBack = { navController.popBackStack() },
                 )
             }
         }

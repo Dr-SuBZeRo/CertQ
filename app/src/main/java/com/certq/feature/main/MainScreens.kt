@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.History
@@ -29,8 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.certq.R
+import com.certq.core.data.repository.ActiveDoctorState
+import com.certq.core.data.repository.ActiveInstituteState
 import com.certq.core.data.repository.SetupSummaryState
 import com.certq.core.designsystem.component.CertQCard
+import com.certq.core.designsystem.component.CertQEmptyState
 import com.certq.core.designsystem.component.CertQGhostButton
 import com.certq.core.designsystem.component.CertQInfoPanel
 import com.certq.core.designsystem.component.CertQListRow
@@ -47,13 +49,15 @@ import kotlinx.coroutines.launch
 @Composable
 fun HomeScreen(
     setupState: SetupSummaryState,
+    activeInstituteState: ActiveInstituteState?,
+    activeDoctorState: ActiveDoctorState?,
     onResumeSetup: () -> Unit,
+    onManageInstitutes: () -> Unit,
+    onManageDoctors: () -> Unit,
     onOpenNewCertificate: () -> Unit,
     contentPadding: PaddingValues,
 ) {
     val ext = CertQTheme.colors
-    val doc = setupState.primaryDoctor
-    val inst = setupState.primaryInstitute
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -98,36 +102,58 @@ fun HomeScreen(
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    CertQGhostButton(text = "Switch", onClick = onManageInstitutes)
                 }
                 HorizontalDivider(color = ext.subtleBorder)
-                Text(
-                    text = if (doc != null && doc.fullName.isNotBlank()) {
-                        buildString {
-                            append(doc.fullName)
-                            if (doc.qualification.isNotBlank()) append(" · ${doc.qualification}")
+                when (activeInstituteState) {
+                    is ActiveInstituteState.Active -> {
+                        Text(
+                            text = activeInstituteState.institute.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "${activeInstituteState.institute.address} · ${activeInstituteState.departments.size} dept(s)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.mutedText,
+                        )
+                        val activeDocText = when (activeDoctorState) {
+                            is ActiveDoctorState.Active -> "Active Doctor: ${activeDoctorState.doctor.fullName} (${activeDoctorState.doctor.qualification})"
+                            is ActiveDoctorState.Unavailable -> activeDoctorState.reason
+                            ActiveDoctorState.NoneSelected -> "No active doctor selected."
+                            ActiveDoctorState.NoDoctors, null -> "No doctors configured yet."
                         }
-                    } else {
-                        "No primary doctor configured yet."
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (doc != null && (doc.medicalCouncil.isNotBlank() || doc.registrationNumber.isNotBlank())) {
-                    Text(
-                        text = "${doc.medicalCouncil.ifBlank { "Council pending" }} · Reg: ${doc.registrationNumber.ifBlank { "Pending" }}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ext.mutedText,
-                    )
+                        Text(
+                            text = activeDocText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (activeDoctorState is ActiveDoctorState.Unavailable) ext.onWarningSurface else ext.mutedText,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+                            CertQGhostButton(text = "Select Doctor", onClick = onManageDoctors)
+                        }
+                    }
+                    is ActiveInstituteState.Unavailable -> {
+                        Text(
+                            text = "Previously selected institute is archived or unavailable. Tap Switch to select an active institute.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.onWarningSurface,
+                        )
+                    }
+                    ActiveInstituteState.NoneSelected -> {
+                        Text(
+                            text = "No active institute selected. Tap Switch to choose an institute.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.mutedText,
+                        )
+                    }
+                    ActiveInstituteState.NoInstitutes, null -> {
+                        Text(
+                            text = "No institutes configured yet. Add an institute to get started.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.mutedText,
+                        )
+                    }
                 }
-                Text(
-                    text = if (inst != null && inst.name.isNotBlank()) {
-                        inst.name
-                    } else {
-                        "No primary clinic / hospital configured yet."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ext.mutedText,
-                )
             }
         }
 
@@ -149,17 +175,16 @@ fun HomeScreen(
                     )
                 }
 
-                CertQCard {
-                    val previewTypes = CertificateType.entries.take(4)
-                    previewTypes.forEachIndexed { index, type ->
-                        CertQListRow(
-                            title = type.displayName,
-                            subtitle = type.shortDescription,
-                            leadingIcon = Icons.Rounded.Description,
-                            onClick = onOpenNewCertificate,
-                            showDivider = index < previewTypes.lastIndex,
-                        )
-                    }
+                HorizontalDivider(color = ext.subtleBorder)
+                val previewTypes = CertificateType.entries.take(4)
+                previewTypes.forEachIndexed { index, type ->
+                    CertQListRow(
+                        title = type.displayName,
+                        subtitle = type.shortDescription,
+                        leadingIcon = Icons.Rounded.Description,
+                        onClick = onOpenNewCertificate,
+                        showDivider = index < previewTypes.lastIndex,
+                    )
                 }
             }
         }
@@ -184,10 +209,9 @@ fun PatientsScreen(contentPadding: PaddingValues) {
             style = MaterialTheme.typography.headlineLarge,
             color = MaterialTheme.colorScheme.onBackground,
         )
-        CertQInfoPanel(
-            title = "Local Patient Directory Foundation",
-            body = "Mandatory patient fields: Title, Name, DOB/Age, Primary Contact, Identification Mark 1, and Identification Mark 2. Aadhaar or unnecessary government IDs are never required.",
-            tone = InfoPanelTone.INFO,
+        CertQEmptyState(
+            title = "Local Patient Directory",
+            body = "No patients added yet. Mandatory fields for patient records: Title, Name, DOB/Age, Primary Contact, Identification Mark 1, and Identification Mark 2. Aadhaar or unnecessary government IDs are never required.",
             icon = Icons.Rounded.People,
         )
     }
@@ -236,7 +260,8 @@ fun NewCertificateScreen(
             }
 
             item {
-                CertQCard {
+                Column {
+                    HorizontalDivider(color = ext.subtleBorder)
                     val types = CertificateType.entries
                     types.forEachIndexed { index, type ->
                         CertQListRow(
@@ -285,10 +310,9 @@ fun HistoryScreen(contentPadding: PaddingValues) {
             style = MaterialTheme.typography.headlineLarge,
             color = MaterialTheme.colorScheme.onBackground,
         )
-        CertQInfoPanel(
-            title = "Immutable Issued Records & Drafts",
-            body = "No certificates have been issued yet. Issued certificates preserve historical doctor, institute, department, and patient snapshots.",
-            tone = InfoPanelTone.INFO,
+        CertQEmptyState(
+            title = "No Certificates Issued Yet",
+            body = "Issued certificates and saved drafts will appear here. Issued records preserve historical doctor, institute, department, and patient snapshots.",
             icon = Icons.Rounded.History,
         )
     }
@@ -297,7 +321,12 @@ fun HistoryScreen(contentPadding: PaddingValues) {
 @Composable
 fun MoreScreen(
     setupState: SetupSummaryState,
+    activeInstituteState: ActiveInstituteState?,
+    activeDoctorState: ActiveDoctorState?,
     onResumeSetup: () -> Unit,
+    onManageInstitutes: () -> Unit,
+    onManageDepartments: (Long) -> Unit,
+    onManageDoctors: () -> Unit,
     contentPadding: PaddingValues,
 ) {
     val ext = CertQTheme.colors
@@ -321,7 +350,7 @@ fun MoreScreen(
         }
 
         item {
-            CertQCard {
+            Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.medium)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -348,6 +377,83 @@ fun MoreScreen(
                         onClick = onResumeSetup,
                         modifier = Modifier.fillMaxWidth(0.45f),
                     )
+                }
+
+                HorizontalDivider(color = ext.subtleBorder)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = CertQSpacing.small),
+                        verticalArrangement = Arrangement.spacedBy(CertQSpacing.fine),
+                    ) {
+                        Text(
+                            text = "Institutes & Departments",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        val orgSubtitle = when (activeInstituteState) {
+                            is ActiveInstituteState.Active -> "Active: ${activeInstituteState.institute.name}"
+                            is ActiveInstituteState.Unavailable -> "Active institute unavailable"
+                            ActiveInstituteState.NoneSelected -> "Select an active institute"
+                            ActiveInstituteState.NoInstitutes, null -> "No institutes configured"
+                        }
+                        Text(
+                            text = orgSubtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.mutedText,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+                        if (activeInstituteState is ActiveInstituteState.Active) {
+                            CertQGhostButton(
+                                text = "Depts",
+                                onClick = { onManageDepartments(activeInstituteState.institute.id) },
+                            )
+                        }
+                        CertQGhostButton(
+                            text = "Institutes",
+                            onClick = onManageInstitutes,
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = ext.subtleBorder)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = CertQSpacing.small),
+                        verticalArrangement = Arrangement.spacedBy(CertQSpacing.fine),
+                    ) {
+                        Text(
+                            text = "Doctors & Medical Councils",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        val docSubtitle = when (activeDoctorState) {
+                            is ActiveDoctorState.Active -> "Active: ${activeDoctorState.doctor.fullName}"
+                            is ActiveDoctorState.Unavailable -> activeDoctorState.reason
+                            ActiveDoctorState.NoneSelected -> "Select an active doctor"
+                            ActiveDoctorState.NoDoctors, null -> "No doctors configured"
+                        }
+                        Text(
+                            text = docSubtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.mutedText,
+                        )
+                    }
+                    CertQGhostButton(text = "Doctors", onClick = onManageDoctors)
                 }
 
                 HorizontalDivider(color = ext.subtleBorder)

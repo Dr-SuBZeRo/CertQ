@@ -15,6 +15,8 @@ data class InstituteEntity(
     val ceaNumber: String? = null,
     val email: String? = null,
     val website: String? = null,
+    val logoPath: String? = null,
+    val customHeaderPath: String? = null,
     val letterheadId: Int = 1,
     val isActive: Boolean = true,
     val isArchived: Boolean = false,
@@ -32,14 +34,16 @@ data class InstituteEntity(
             onDelete = ForeignKey.RESTRICT,
         ),
     ],
-    indices = [Index("instituteId")],
+    indices = [Index("instituteId"), Index("instituteId", "normalizedName")],
 )
 data class DepartmentEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val instituteId: Long,
     val name: String,
+    val normalizedName: String = name.trim().replace(Regex("\\s+"), " ").lowercase(),
     val isArchived: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
 )
 
 @Entity(tableName = "doctors")
@@ -48,10 +52,14 @@ data class DoctorEntity(
     val fullName: String,
     val qualification: String,
     val specialization: String? = null,
+    val medicalCouncilId: String? = null,
     val medicalCouncil: String,
     val registrationNumber: String,
+    val registrationDate: String? = null,
     val hprId: String? = null,
     val contactNumber: String? = null,
+    val email: String? = null,
+    val photoPath: String? = null,
     val signatureMode: String = "MANUAL_PRINT_AND_SIGN",
     val signatureAssetPath: String? = null,
     val isActive: Boolean = true,

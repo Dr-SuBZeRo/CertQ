@@ -53,9 +53,10 @@ enum class CertificateType(
 }
 
 enum class SignatureMode(val label: String) {
+    NONE("No signature configured"),
+    MANUAL_PRINT_AND_SIGN("Manual Print & Sign"),
     DRAW("Draw Signature"),
     IMPORT_IMAGE("Import Signature Image"),
-    MANUAL_PRINT_AND_SIGN("Manual Print & Sign"),
 }
 
 enum class OnboardingStep(val order: Int, val route: String) {

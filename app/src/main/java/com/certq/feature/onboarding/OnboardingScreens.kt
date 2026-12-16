@@ -2,20 +2,24 @@ package com.certq.feature.onboarding
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lock
@@ -28,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -52,6 +55,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.certq.R
@@ -61,6 +66,7 @@ import com.certq.core.data.local.entity.InstituteEntity
 import com.certq.core.data.preferences.OnboardingPreferencesState
 import com.certq.core.data.repository.SetupSummaryState
 import com.certq.core.designsystem.component.CertQCard
+import com.certq.core.designsystem.component.CertQFormTextField
 import com.certq.core.designsystem.component.CertQGhostButton
 import com.certq.core.designsystem.component.CertQInfoPanel
 import com.certq.core.designsystem.component.CertQPrimaryButton
@@ -74,6 +80,7 @@ import com.certq.core.designsystem.theme.CertQTheme
 import com.certq.core.domain.model.CertificateNumberPreviewFormatter
 import com.certq.core.domain.model.OnboardingStep
 import com.certq.core.domain.model.SignatureMode
+import com.certq.feature.doctors.MedicalCouncilSelectorScreen
 import com.certq.core.domain.validation.DoctorValidationResult
 import com.certq.core.domain.validation.InstituteValidationResult
 
@@ -83,7 +90,7 @@ fun WelcomeScreen(
     onExploreFirst: () -> Unit,
 ) {
     var showRestoreDialog by remember { mutableStateOf(false) }
-    val darkTheme = isSystemInDarkTheme()
+    val ext = CertQTheme.colors
 
     Surface(
         modifier = Modifier
@@ -94,30 +101,44 @@ fun WelcomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = CertQSpacing.medium, vertical = CertQSpacing.large),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.large),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(modifier = Modifier.height(CertQSpacing.medium))
-
             Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = CertQSpacing.extraLarge),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(CertQSpacing.large),
+                verticalArrangement = Arrangement.spacedBy(CertQSpacing.medium),
             ) {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = if (darkTheme) CertQColors.IceSurface else MaterialTheme.colorScheme.background,
+                Image(
+                    painter = painterResource(id = R.drawable.certq_welcome_icon),
+                    contentDescription = stringResource(R.string.app_name),
+                    modifier = Modifier.size(108.dp),
+                    contentScale = ContentScale.Fit,
+                )
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(CertQSpacing.fine),
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.certq_logo),
-                        contentDescription = "${stringResource(R.string.app_name)} — ${stringResource(R.string.app_tagline)}",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = CertQSpacing.medium, vertical = CertQSpacing.small)
-                            .height(92.dp),
-                        contentScale = ContentScale.Fit,
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = stringResource(R.string.app_tagline),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = ext.mutedText,
+                        textAlign = TextAlign.Center,
                     )
                 }
+
+                Spacer(modifier = Modifier.height(CertQSpacing.small))
 
                 CertQInfoPanel(
                     title = "Offline-First & Account-Free",
@@ -128,7 +149,9 @@ fun WelcomeScreen(
             }
 
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = CertQSpacing.large),
                 verticalArrangement = Arrangement.spacedBy(CertQSpacing.small),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -151,7 +174,7 @@ fun WelcomeScreen(
                 Text(
                     text = stringResource(R.string.splash_attribution),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = CertQTheme.colors.mutedText,
+                    color = ext.mutedText,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = CertQSpacing.small),
                 )
@@ -213,20 +236,27 @@ private fun OnboardingScaffold(
             }
         },
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(CertQSpacing.large),
+                .consumeWindowInsets(innerPadding)
+                .imePadding(),
         ) {
-            Text(
-                text = "Step $stepIndex of $totalSteps — $subtitle",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            content()
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.large),
+                verticalArrangement = Arrangement.spacedBy(CertQSpacing.large),
+            ) {
+                Text(
+                    text = "Step $stepIndex of $totalSteps — $subtitle",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                content()
+            }
         }
     }
 }
@@ -264,6 +294,21 @@ fun DoctorProfileSetupScreen(
     var registrationNumber by rememberSaveable { mutableStateOf(doctor?.registrationNumber ?: "") }
     var hprId by rememberSaveable { mutableStateOf(doctor?.hprId ?: "") }
     var contact by rememberSaveable { mutableStateOf(doctor?.contactNumber ?: "") }
+    var showCouncilPicker by rememberSaveable { mutableStateOf(false) }
+
+    if (showCouncilPicker) {
+        MedicalCouncilSelectorScreen(
+            selectedCouncilId = doctor?.medicalCouncilId,
+            selectedCouncilName = medicalCouncil,
+            onSelect = { _, name ->
+                medicalCouncil = name
+                onClearFieldError(false, false, true, false)
+                showCouncilPicker = false
+            },
+            onBack = { showCouncilPicker = false },
+        )
+        return
+    }
 
     // Ensure no validation errors show immediately on initial screen presentation
     LaunchedEffect(Unit) {
@@ -296,61 +341,51 @@ fun DoctorProfileSetupScreen(
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-            OutlinedTextField(
+            CertQFormTextField(
                 value = fullName,
                 onValueChange = {
                     fullName = it
                     if (it.isNotBlank()) onClearFieldError(true, false, false, false)
                 },
-                label = { Text("Full Name *") },
-                isError = errors.fullNameError != null,
-                supportingText = errors.fullNameError?.let { msg ->
-                    { Text(msg, modifier = Modifier.semantics { contentDescription = "Full name error: $msg" }) }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "Full Name *",
+                errorMessage = errors.fullNameError,
+                imeAction = ImeAction.Next,
             )
-            OutlinedTextField(
+            CertQFormTextField(
                 value = qualification,
                 onValueChange = {
                     qualification = it
                     if (it.isNotBlank()) onClearFieldError(false, true, false, false)
                 },
-                label = { Text("Qualification * (e.g., MBBS, MD)") },
-                isError = errors.qualificationError != null,
-                supportingText = errors.qualificationError?.let { msg ->
-                    { Text(msg, modifier = Modifier.semantics { contentDescription = "Qualification error: $msg" }) }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "Qualification * (e.g., MBBS, MD)",
+                errorMessage = errors.qualificationError,
+                imeAction = ImeAction.Next,
             )
-            OutlinedTextField(
+            CertQFormTextField(
                 value = medicalCouncil,
                 onValueChange = {
                     medicalCouncil = it
                     if (it.isNotBlank()) onClearFieldError(false, false, true, false)
                 },
-                label = { Text("Medical Council *") },
-                isError = errors.medicalCouncilError != null,
-                supportingText = (errors.medicalCouncilError ?: "Enter your registering medical council").let { msg ->
-                    { Text(msg) }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "Medical Council *",
+                errorMessage = errors.medicalCouncilError,
+                supportingHint = "Select from the offline NMC directory or enter a custom authority",
+                imeAction = ImeAction.Next,
             )
-            OutlinedTextField(
+            CertQGhostButton(
+                text = "Browse Indian Medical Councils",
+                onClick = { showCouncilPicker = true },
+                leadingIcon = Icons.Rounded.Badge,
+            )
+            CertQFormTextField(
                 value = registrationNumber,
                 onValueChange = {
                     registrationNumber = it
                     if (it.isNotBlank()) onClearFieldError(false, false, false, true)
                 },
-                label = { Text("Registration Number *") },
-                isError = errors.registrationNumberError != null,
-                supportingText = errors.registrationNumberError?.let { msg ->
-                    { Text(msg, modifier = Modifier.semantics { contentDescription = "Registration number error: $msg" }) }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "Registration Number *",
+                errorMessage = errors.registrationNumberError,
+                imeAction = ImeAction.Next,
             )
         }
 
@@ -360,26 +395,24 @@ fun DoctorProfileSetupScreen(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            OutlinedTextField(
+            CertQFormTextField(
                 value = specialization,
                 onValueChange = { specialization = it },
-                label = { Text("Specialization (Optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "Specialization (Optional)",
+                imeAction = ImeAction.Next,
             )
-            OutlinedTextField(
+            CertQFormTextField(
                 value = hprId,
                 onValueChange = { hprId = it },
-                label = { Text("HPR ID (Optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "HPR ID (Optional)",
+                imeAction = ImeAction.Next,
             )
-            OutlinedTextField(
+            CertQFormTextField(
                 value = contact,
                 onValueChange = { contact = it },
-                label = { Text("Contact Number (Optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "Contact Number (Optional)",
+                imeAction = ImeAction.Done,
+                keyboardType = KeyboardType.Phone,
             )
         }
 
@@ -456,41 +489,38 @@ fun InstituteProfileSetupScreen(
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-            OutlinedTextField(
+            CertQFormTextField(
                 value = name,
                 onValueChange = {
                     name = it
                     if (it.isNotBlank()) onClearFieldError(true, false, false)
                 },
-                label = { Text("Institute / Clinic Name *") },
-                isError = errors.nameError != null,
-                supportingText = errors.nameError?.let { msg -> { Text(msg) } },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "Institute / Clinic Name *",
+                errorMessage = errors.nameError,
+                imeAction = ImeAction.Next,
             )
-            OutlinedTextField(
+            CertQFormTextField(
                 value = address,
                 onValueChange = {
                     address = it
                     if (it.isNotBlank()) onClearFieldError(false, true, false)
                 },
-                label = { Text("Full Address *") },
-                isError = errors.addressError != null,
-                supportingText = errors.addressError?.let { msg -> { Text(msg) } },
+                label = "Full Address *",
+                errorMessage = errors.addressError,
+                singleLine = false,
                 minLines = 2,
-                modifier = Modifier.fillMaxWidth(),
+                imeAction = ImeAction.Next,
             )
-            OutlinedTextField(
+            CertQFormTextField(
                 value = contact,
                 onValueChange = {
                     contact = it
                     if (it.count { ch -> ch.isDigit() } >= 6) onClearFieldError(false, false, true)
                 },
-                label = { Text("Contact Number *") },
-                isError = errors.contactError != null,
-                supportingText = errors.contactError?.let { msg -> { Text(msg) } },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "Contact Number *",
+                errorMessage = errors.contactError,
+                imeAction = ImeAction.Next,
+                keyboardType = KeyboardType.Phone,
             )
         }
 
@@ -500,33 +530,31 @@ fun InstituteProfileSetupScreen(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            OutlinedTextField(
+            CertQFormTextField(
                 value = hfrId,
                 onValueChange = { hfrId = it },
-                label = { Text("HFR ID (Optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "HFR ID (Optional)",
+                imeAction = ImeAction.Next,
             )
-            OutlinedTextField(
+            CertQFormTextField(
                 value = ceaNumber,
                 onValueChange = { ceaNumber = it },
-                label = { Text("CEA Registration Number (Optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "CEA Registration Number (Optional)",
+                imeAction = ImeAction.Next,
             )
-            OutlinedTextField(
+            CertQFormTextField(
                 value = email,
                 onValueChange = { email = it },
-                label = { Text("Email (Optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "Email (Optional)",
+                imeAction = ImeAction.Next,
+                keyboardType = KeyboardType.Email,
             )
-            OutlinedTextField(
+            CertQFormTextField(
                 value = website,
                 onValueChange = { website = it },
-                label = { Text("Website (Optional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "Website (Optional)",
+                imeAction = ImeAction.Done,
+                keyboardType = KeyboardType.Uri,
             )
         }
 
@@ -573,7 +601,7 @@ fun SignatureConfigSetupScreen(
                             contentDescription = "${mode.label}, ${if (isSelected) "selected" else "not selected"}"
                         },
                     shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(if (isSelected) 2.dp else 1.dp, border),
+                    border = BorderStroke(1.dp, border),
                     color = bg,
                     contentColor = fg,
                     onClick = { selectedMode = mode },
@@ -642,12 +670,11 @@ fun NumberingConfigSetupScreen(
         subtitle = "Institute-scoped sequence preferences",
         onBack = onBack,
     ) {
-        OutlinedTextField(
+        CertQFormTextField(
             value = prefix,
             onValueChange = { prefix = it },
-            label = { Text("Certificate Prefix") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            label = "Certificate Prefix",
+            imeAction = ImeAction.Done,
         )
 
         CertQInfoPanel(
@@ -706,7 +733,7 @@ fun SecurityPreferencesSetupScreen(
             icon = Icons.Rounded.Lock,
         )
 
-        CertQCard {
+        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.medium)) {
             PreferenceStatusRow(
                 title = "Optional Application Lock (PIN / Password)",
                 statusLabel = if (appLockPreferred) "Preference: Enabled (Not yet available)" else "Disabled",

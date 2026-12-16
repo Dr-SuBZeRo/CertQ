@@ -1,0 +1,78 @@
+package com.certq.core.data.local
+
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+object CertQMigrations {
+    val MIGRATION_1_2 = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // 1. Add updatedAt to patients and backfill from createdAt
+            db.execSQL("ALTER TABLE patients ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE patients SET updatedAt = createdAt")
+
+            // 2. Recreate certificates with departmentSnapshotJson, RESTRICT department FK, and self-referencing FKs
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `certificates_new` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `certificateNumber` TEXT,
+                    `certificateType` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `instituteId` INTEGER NOT NULL,
+                    `departmentId` INTEGER,
+                    `doctorId` INTEGER NOT NULL,
+                    `patientId` INTEGER NOT NULL,
+                    `parentCertificateId` INTEGER,
+                    `replacedByCertificateId` INTEGER,
+                    `payloadJson` TEXT NOT NULL,
+                    `doctorSnapshotJson` TEXT,
+                    `instituteSnapshotJson` TEXT,
+                    `departmentSnapshotJson` TEXT,
+                    `patientSnapshotJson` TEXT,
+                    `pdfPath` TEXT,
+                    `issuedAt` INTEGER,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    FOREIGN KEY(`instituteId`) REFERENCES `institutes`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                    FOREIGN KEY(`departmentId`) REFERENCES `departments`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                    FOREIGN KEY(`doctorId`) REFERENCES `doctors`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                    FOREIGN KEY(`patientId`) REFERENCES `patients`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                    FOREIGN KEY(`parentCertificateId`) REFERENCES `certificates`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                    FOREIGN KEY(`replacedByCertificateId`) REFERENCES `certificates`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                )
+                """.trimIndent(),
+            )
+
+            db.execSQL(
+                """
+                INSERT INTO `certificates_new` (
+                    `id`, `certificateNumber`, `certificateType`, `status`,
+                    `instituteId`, `departmentId`, `doctorId`, `patientId`,
+                    `parentCertificateId`, `replacedByCertificateId`, `payloadJson`,
+                    `doctorSnapshotJson`, `instituteSnapshotJson`, `departmentSnapshotJson`,
+                    `patientSnapshotJson`, `pdfPath`, `issuedAt`, `createdAt`, `updatedAt`
+                )
+                SELECT
+                    `id`, `certificateNumber`, `certificateType`, `status`,
+                    `instituteId`, `departmentId`, `doctorId`, `patientId`,
+                    `parentCertificateId`, `replacedByCertificateId`, `payloadJson`,
+                    `doctorSnapshotJson`, `instituteSnapshotJson`, NULL,
+                    `patientSnapshotJson`, `pdfPath`, `issuedAt`, `createdAt`, `updatedAt`
+                FROM `certificates`
+                """.trimIndent(),
+            )
+
+            db.execSQL("DROP TABLE `certificates`")
+            db.execSQL("ALTER TABLE `certificates_new` RENAME TO `certificates`")
+
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_certificates_certificateNumber` ON `certificates` (`certificateNumber`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_certificates_instituteId` ON `certificates` (`instituteId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_certificates_departmentId` ON `certificates` (`departmentId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_certificates_doctorId` ON `certificates` (`doctorId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_certificates_patientId` ON `certificates` (`patientId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_certificates_status` ON `certificates` (`status`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_certificates_parentCertificateId` ON `certificates` (`parentCertificateId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_certificates_replacedByCertificateId` ON `certificates` (`replacedByCertificateId`)")
+        }
+    }
+}

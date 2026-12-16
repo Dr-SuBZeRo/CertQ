@@ -1,0 +1,296 @@
+package com.certq.navigation
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.certq.core.data.repository.SetupSummaryState
+import com.certq.core.designsystem.component.CertQProgressIndicator
+import com.certq.core.designsystem.component.FloatingIslandNavBar
+import com.certq.core.designsystem.component.TopLevelDestination
+import com.certq.core.domain.model.OnboardingStep
+import com.certq.feature.main.HistoryScreen
+import com.certq.feature.main.HomeScreen
+import com.certq.feature.main.MoreScreen
+import com.certq.feature.main.NewCertificateScreen
+import com.certq.feature.main.PatientsScreen
+import com.certq.feature.onboarding.DoctorProfileSetupScreen
+import com.certq.feature.onboarding.InstituteProfileSetupScreen
+import com.certq.feature.onboarding.NumberingConfigSetupScreen
+import com.certq.feature.onboarding.OnboardingViewModel
+import com.certq.feature.onboarding.SecurityPreferencesSetupScreen
+import com.certq.feature.onboarding.SetupReviewScreen
+import com.certq.feature.onboarding.SignatureConfigSetupScreen
+import com.certq.feature.onboarding.WelcomeScreen
+
+fun resolveResumeSetupRoute(state: SetupSummaryState): String {
+    val saved = state.prefs.currentStep
+    return if (saved == OnboardingStep.COMPLETED || saved == OnboardingStep.WELCOME) {
+        OnboardingStep.DOCTOR_PROFILE.route
+    } else {
+        saved.route
+    }
+}
+
+@Composable
+fun CertQNavHost(
+    viewModel: OnboardingViewModel = hiltViewModel(),
+) {
+    val setupState by viewModel.setupState.collectAsStateWithLifecycle()
+    val doctorErrors by viewModel.doctorErrors.collectAsStateWithLifecycle()
+    val instituteErrors by viewModel.instituteErrors.collectAsStateWithLifecycle()
+
+    val state = setupState
+    if (state == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CertQProgressIndicator(description = "Loading CertQ")
+        }
+        return
+    }
+
+    val startDestination = if (state.prefs.onboardingCompleted || state.prefs.hasEnteredApp) {
+        TopLevelDestination.HOME.route
+    } else {
+        state.prefs.currentStep.route
+    }
+
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val currentTopLevel = TopLevelDestination.entries.firstOrNull { it.route == currentRoute }
+
+    val navigateToResumeSetup: () -> Unit = {
+        navController.navigate(resolveResumeSetupRoute(state))
+    }
+
+    Scaffold(
+        bottomBar = {
+            if (currentTopLevel != null) {
+                FloatingIslandNavBar(
+                    currentDestination = currentTopLevel,
+                    onNavigate = { destination ->
+                        navController.navigate(destination.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+        ) {
+            composable(OnboardingStep.WELCOME.route) {
+                WelcomeScreen(
+                    onGetStarted = {
+                        viewModel.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
+                        navController.navigate(OnboardingStep.DOCTOR_PROFILE.route)
+                    },
+                    onExploreFirst = {
+                        viewModel.exploreAppFirst {
+                            navController.navigate(TopLevelDestination.HOME.route) {
+                                popUpTo(OnboardingStep.WELCOME.route) { inclusive = true }
+                            }
+                        }
+                    },
+                )
+            }
+
+            composable(OnboardingStep.DOCTOR_PROFILE.route) {
+                DoctorProfileSetupScreen(
+                    doctor = state.primaryDoctor,
+                    errors = doctorErrors,
+                    onDraftPersist = { fullName, qualification, specialization, council, regNo, hprId, contact ->
+                        viewModel.persistDoctorDraft(
+                            fullName = fullName,
+                            qualification = qualification,
+                            specialization = specialization,
+                            medicalCouncil = council,
+                            registrationNumber = regNo,
+                            hprId = hprId,
+                            contact = contact,
+                        )
+                    },
+                    onBack = {
+                        viewModel.setCurrentStep(OnboardingStep.WELCOME)
+                        if (!navController.popBackStack()) {
+                            navController.navigate(OnboardingStep.WELCOME.route)
+                        }
+                    },
+                    onSaveAndContinue = { fullName, qualification, specialization, council, regNo, hprId, contact ->
+                        viewModel.saveDoctorAndContinue(
+                            fullName = fullName,
+                            qualification = qualification,
+                            specialization = specialization,
+                            medicalCouncil = council,
+                            registrationNumber = regNo,
+                            hprId = hprId,
+                            contact = contact,
+                        ) {
+                            navController.navigate(OnboardingStep.INSTITUTE_PROFILE.route)
+                        }
+                    },
+                )
+            }
+
+            composable(OnboardingStep.INSTITUTE_PROFILE.route) {
+                InstituteProfileSetupScreen(
+                    institute = state.primaryInstitute,
+                    errors = instituteErrors,
+                    onDraftPersist = { name, address, contact, hfrId, cea, email, website ->
+                        viewModel.persistInstituteDraft(
+                            name = name,
+                            address = address,
+                            contact = contact,
+                            hfrId = hfrId,
+                            ceaNumber = cea,
+                            email = email,
+                            website = website,
+                        )
+                    },
+                    onBack = {
+                        viewModel.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
+                        if (!navController.popBackStack()) {
+                            navController.navigate(OnboardingStep.DOCTOR_PROFILE.route)
+                        }
+                    },
+                    onSaveAndContinue = { name, address, contact, hfrId, cea, email, website ->
+                        viewModel.saveInstituteAndContinue(
+                            name = name,
+                            address = address,
+                            contact = contact,
+                            hfrId = hfrId,
+                            ceaNumber = cea,
+                            email = email,
+                            website = website,
+                        ) {
+                            navController.navigate(OnboardingStep.SIGNATURE_CONFIG.route)
+                        }
+                    },
+                )
+            }
+
+            composable(OnboardingStep.SIGNATURE_CONFIG.route) {
+                SignatureConfigSetupScreen(
+                    prefs = state.prefs,
+                    onBack = {
+                        viewModel.setCurrentStep(OnboardingStep.INSTITUTE_PROFILE)
+                        if (!navController.popBackStack()) {
+                            navController.navigate(OnboardingStep.INSTITUTE_PROFILE.route)
+                        }
+                    },
+                    onContinue = { mode ->
+                        viewModel.saveSignatureAndContinue(mode) {
+                            navController.navigate(OnboardingStep.NUMBERING_CONFIG.route)
+                        }
+                    },
+                )
+            }
+
+            composable(OnboardingStep.NUMBERING_CONFIG.route) {
+                NumberingConfigSetupScreen(
+                    numberingConfig = state.numberingConfig,
+                    onBack = {
+                        viewModel.setCurrentStep(OnboardingStep.SIGNATURE_CONFIG)
+                        if (!navController.popBackStack()) {
+                            navController.navigate(OnboardingStep.SIGNATURE_CONFIG.route)
+                        }
+                    },
+                    onContinue = { prefix, includeYear, resetAnnually ->
+                        viewModel.saveNumberingAndContinue(prefix, includeYear, resetAnnually) {
+                            navController.navigate(OnboardingStep.SECURITY_PREFERENCES.route)
+                        }
+                    },
+                )
+            }
+
+            composable(OnboardingStep.SECURITY_PREFERENCES.route) {
+                SecurityPreferencesSetupScreen(
+                    prefs = state.prefs,
+                    onBack = {
+                        viewModel.setCurrentStep(OnboardingStep.NUMBERING_CONFIG)
+                        if (!navController.popBackStack()) {
+                            navController.navigate(OnboardingStep.NUMBERING_CONFIG.route)
+                        }
+                    },
+                    onContinue = { appLock, biometric, backupAck ->
+                        viewModel.saveSecurityAndContinue(appLock, biometric, backupAck) {
+                            navController.navigate(OnboardingStep.REVIEW.route)
+                        }
+                    },
+                )
+            }
+
+            composable(OnboardingStep.REVIEW.route) {
+                SetupReviewScreen(
+                    state = state,
+                    onBack = {
+                        viewModel.setCurrentStep(OnboardingStep.SECURITY_PREFERENCES)
+                        if (!navController.popBackStack()) {
+                            navController.navigate(OnboardingStep.SECURITY_PREFERENCES.route)
+                        }
+                    },
+                    onFinish = {
+                        viewModel.finishSetup {
+                            navController.navigate(TopLevelDestination.HOME.route) {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    },
+                )
+            }
+
+            composable(TopLevelDestination.HOME.route) {
+                HomeScreen(
+                    setupState = state,
+                    onResumeSetup = navigateToResumeSetup,
+                    onOpenNewCertificate = {
+                        navController.navigate(TopLevelDestination.NEW_CERTIFICATE.route) {
+                            launchSingleTop = true
+                        }
+                    },
+                    contentPadding = innerPadding,
+                )
+            }
+
+            composable(TopLevelDestination.PATIENTS.route) {
+                PatientsScreen(contentPadding = innerPadding)
+            }
+
+            composable(TopLevelDestination.NEW_CERTIFICATE.route) {
+                NewCertificateScreen(
+                    setupState = state,
+                    onResumeSetup = navigateToResumeSetup,
+                    contentPadding = innerPadding,
+                )
+            }
+
+            composable(TopLevelDestination.HISTORY.route) {
+                HistoryScreen(contentPadding = innerPadding)
+            }
+
+            composable(TopLevelDestination.MORE.route) {
+                MoreScreen(
+                    setupState = state,
+                    onResumeSetup = navigateToResumeSetup,
+                    contentPadding = innerPadding,
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CertQ</string>
+    <string name="app_tagline">Medical Certificates, Made Simple.</string>
+    <string name="splash_attribution">by ❤️ SuBZeRo</string>
+</resources>

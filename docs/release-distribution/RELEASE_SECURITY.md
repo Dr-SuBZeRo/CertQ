@@ -1,8 +1,8 @@
 # Release Security & CI/CD Controls — CertQ
 
-- **Document Version:** 0.1.0-proposed
+- **Document Version:** 0.2.0
 - **Owner:** SuBZeRo
-- **Related Decisions:** `OD-011` (Approved), `OD-012` ([PROPOSED — Awaiting Approval](../decisions/OD-012-signing-key-custody.md))
+- **Related Decisions:** `OD-011` (Approved), `OD-012` (Approved — 16 December 2026)
 
 ---
 
@@ -10,41 +10,67 @@
 
 | Build Type | Signing | Purpose | Distribution |
 | :--- | :--- | :--- | :--- |
-| **Debug Build** | Ephemeral Android debug key | Local development & unit/UI testing | Never distributed publicly |
-| **CI Verification Build** | Unsigned or ephemeral test key | GitHub Actions build/lint/test verification | Internal CI artifact only |
-| **Release Build (Production)** | Approved channel signing key (`Direct` or `Play Upload`) | Official `com.certq` releases | Published only after manual approval |
+| **Debug Build** | Ephemeral Android debug key | Local development and tests | Never distributed publicly |
+| **CI Verification Build** | Unsigned or ephemeral test key | Build, lint, test and packaging verification | Internal CI artifact only |
+| **Production Release Build** | Channel-specific production key | Official `com.certq` releases | Published only after manual approval |
 
----
+## 2. Approved CI and Local Signing Architecture — Option B
 
-## 2. CI vs. Local Signing Architecture (`OD-012` Proposed)
+- GitHub Actions runs automated tests, static analysis, FOSS dependency/license checks and unsigned/non-production verification builds.
+- Ordinary CI, pull-request workflows, fork workflows and third-party actions do not receive production private keys.
+- Production AAB and universal APK signing is performed locally by SuBZeRo using the correct channel-specific key.
+- Play Upload and Direct-Distribution keys are separate. F-Droid manages its repository signing identity.
+- A successful CI run is not authorization to sign or publish a public release.
+- Any future proposal to move production signing into a protected GitHub Environment requires a new security review and explicit developer approval; it is not authorized by OD-012.
 
-- **Recommended Model (Option B):**
-  - **GitHub Actions** runs automated tests, static analysis, FOSS dependency/license checks, and **unsigned release builds** to verify determinism and packaging. Ordinary CI jobs **never** hold production private signing keys.
-  - **Local Windows Signing (`SuBZeRo`):** Production `.aab` and universal `.apk` signing occurs locally on the developer's encrypted workstation using the custodian-held keystore, followed by verification and manual upload.
-- **Alternative Future Model (Option C, if CI signing is ever approved):**
-  - Restrict signing to a dedicated `release` GitHub Environment requiring manual reviewer approval, triggered **only** on protected `v*.*.*` tags, never on `pull_request` or `pull_request_target`.
+## 3. GitHub Actions Least-Privilege Controls
 
----
+- Set workflow permissions to `contents: read` by default.
+- Grant additional permissions only to a specific job when required and explicitly reviewed.
+- Never expose secrets to `pull_request`, `pull_request_target`, fork workflows or untrusted build scripts.
+- Pin third-party actions by full commit SHA and review updates.
+- Protect `main` against force pushes/deletion and require reviewed changes.
+- Use reviewed, immutable release tags `vX.Y.Z`; tag creation alone does not authorize publication.
+- Exclude keystores, signing properties, passwords and secret material from logs and uploaded artifacts.
+- Review workflow permissions, dependencies, artifacts and logs before accepting a release candidate.
 
-## 3. GitHub Actions Least-Privilege & Secret Hygiene
+## 4. Intended Release Verification Pipeline
 
-- **Workflow Permissions:** Default `permissions: contents: read` at workflow level; grant narrower write permissions only to specific release jobs if explicitly approved.
-- **Untrusted PR Protection:** Never expose secrets to `pull_request` or fork workflows; pin third-party actions by full commit SHA (not mutable `@v4` tags).
-- **Log & Artifact Hygiene:** Never echo signing passwords, keystore paths, or base64 secrets in logs; exclude `*.jks`, `*.keystore`, and `keystore.properties` from uploaded CI artifacts.
-- **Branch & Tag Protection:** Protect `main` against force pushes and deletion; require reviewed release tags (`vX.Y.Z`) and explicit human approval before any public release.
+1. Validate clean source, reviewed commit and release tag.
+2. Confirm semantic version, monotonic `versionCode` and matching changelog.
+3. Run automated tests, static analysis, Android Lint and dependency/license checks.
+4. Build the AAB and universal APK in the approved local release environment.
+5. Sign each artifact with its channel-specific key.
+6. Verify APK/AAB signatures and certificate fingerprints using appropriate Android signing tools.
+7. Verify package identity `com.certq`, version name and version code.
+8. Generate SHA-256 checksums for each distributable artifact.
+9. Generate a release manifest containing artifact names, sizes, versions, Git tag/commit, checksums and public signing-certificate fingerprints.
+10. Review release notes, metadata, FOSS compliance and channel-specific requirements.
+11. Require explicit human approval before any upload or public publication.
 
----
+A CI success status, signed artifact, checksum or tag is not independently a publication approval.
 
-## 4. Intended 11-Stage Release Artifact Pipeline
+## 5. Backup and Incident Recovery Release Gates
 
-1. **Validate Source & Version:** Confirm clean `main` / tag `vX.Y.Z`, `versionName`, monotonic `versionCode`, and matching `CHANGELOG.md` entry.
-2. **Run Automated Tests & Static Checks:** JVM unit tests, Room migration tests, crypto/PDF tests, Android Lint, `ktlint`/`detekt`, and FOSS license check.
-3. **Build AAB & Universal APK:** Compile with R8, `dependenciesInfo` disabled, and reproducible build flags.
-4. **Sign Through Approved Path:** Sign `.aab` (Play Upload Key) and universal `.apk` (Direct-Distribution Key) locally per `OD-012`.
-5. **Verify Signatures & Package Identity:** Run `apksigner verify` and confirm `applicationId = com.certq` and expected certificate SHA-256 digest.
-6. **Verify Version & `versionCode`:** Confirm `versionName` and strictly increasing `versionCode` match tag.
-7. **Generate SHA-256 Checksums:** Produce `CertQ-vX.Y.Z-sha256.txt`.
-8. **Produce Release Manifest:** Generate machine/human-readable manifest listing artifact names, versions, SHA-256 hashes, and signing identities.
-9. **Prepare Release Notes & Metadata:** Sync `CHANGELOG.md` and `fastlane/metadata/android/`.
-10. **Require Explicit Human Approval:** A successful CI run is **never** authorization to publish; `SuBZeRo` manually reviews and approves.
-11. **Publish to Approved Channels Only:** Upload to GitHub Releases (and update verified website links); Google Play remains blocked until an eligible, verified organization account exists.
+Before v1.0 release:
+
+- Demonstrate encrypted backup restore after uninstall/reinstall without the old signing key or old device.
+- Demonstrate that restore stages and validates all content before transactional replacement.
+- Test wrong passphrase, corrupt archive, incompatible schema and interrupted restore; verify that failures preserve existing local data.
+- Verify that a backup does not depend solely on Android Keystore-bound secrets.
+- Document that data backup recovery and APK signing identity recovery are separate.
+- Document direct-key loss/compromise migration, including the possibility of uninstall/reinstall and the requirement to verify backup plus passphrase before uninstall.
+- Test recovery of each locally held signing key from offline encrypted backups and verify its public certificate fingerprint.
+
+## 6. Release Authorization Boundary
+
+OD-012 approves the architecture only. It does **not** authorize:
+
+- Production key generation or import.
+- Production keystore creation or signing configuration.
+- Adding signing secrets to GitHub.
+- Production signing or release builds.
+- Uploading or publishing APK/AAB artifacts.
+- Automatic release publication.
+
+Each of these requires the relevant later milestone and explicit developer authorization. Public releases remain manually approved under OD-011.

@@ -1,67 +1,88 @@
 # Decision Record: OD-012 — Signing-Key Custody & Release Security
 
 - **Decision ID:** `OD-012`
-- **Decision Status:** **PROPOSED — AWAITING DEVELOPER APPROVAL**
-- **Approval Date:** *(Pending — leave blank until approved)*
+- **Decision Status:** **APPROVED**
+- **Approval Date:** **16 December 2026**
 - **Owner:** SuBZeRo
 - **Application ID:** `com.certq`
 - **Related Approved Decision:** `OD-011` (Both AAB & APK, Universal APK, Separate signing arrangements, Semantic versioning, GitHub Actions + local builds, Manual approval for every release)
 
 ---
 
-## 1. Options Considered
+## 1. Decision
 
-| Option | Description | Assessment |
-| :--- | :--- | :--- |
-| **Option A — Single Shared Key + Always-Present CI Secret** | Use one keystore for both Play Upload and Direct Distribution, stored continuously in GitHub Actions repository secrets. | **Rejected.** Compromise or rotation of Play Upload key risks impacting direct-distribution users; broad CI secret exposure increases blast radius. |
-| **Option B — Separate Signing Identities + Local-Only Custody (CI Builds & Verifies, Local Signs Releases)** | Maintain separate keys per channel (`Play Upload Key`, `Direct Distribution Key`, `F-Droid Server Key`, `Play App Signing Key`). Generate & store production keystores exclusively on encrypted local/offline media under `SuBZeRo` custody. GitHub Actions builds/tests/verifies unsigned/debug artifacts; production signing happens locally or in a strictly gated manual release step. | **Recommended (Primary).** Eliminates long-lived private signing keys from ordinary CI runners while keeping `OD-011` local + CI workflow clean. |
-| **Option C — Separate Signing Identities + Protected GitHub Environment Secret** | Same key separation as Option B, but inject encrypted keystore into a `release` GitHub Environment requiring manual reviewer approval and tag-only triggers. | **Secondary / Future Option.** Viable only if future automation requires cloud signing; still requires strict Environment protection and zero PR access. |
+Approve **Option B — Separate Signing Identities + Offline-Backed Local Key Custody** as CertQ's v1.0 baseline, subject to the mandatory backup-restoration and signing-key compromise recovery controls in this record.
 
----
+## 2. Approved Signing Architecture
 
-## 2. Recommended Approach
+1. **Google Play:** Google Play App Signing (Google-managed app-signing key) plus a separate Play Upload Key held by SuBZeRo. Google Play publication remains **blocked** until an eligible, verified organization developer account exists.
+2. **Direct distribution:** A dedicated CertQ Direct-Distribution APK Signing Key for GitHub Releases, the official website, Obtainium and IzzyOnDroid, maintaining one signing identity across these direct channels.
+3. **F-Droid Mainline:** F-Droid builds from source and signs the distributed APK with its repository signing key. The developer-signed direct APK is not the F-Droid artifact.
+4. **IzzyOnDroid:** Use the developer-signed direct-distribution APK from GitHub Releases, subject to current repository intake, metadata and verification requirements.
 
-Adopt **Option B (Separate Signing Identities + Offline-Backed Local Key Custody)** as the baseline for CertQ v1.0:
-1. **Separate Signing Arrangements (`OD-011`):**
-   - **Google Play:** Play App Signing (Google-managed app-signing key) + separate **Play Upload Key** (`SuBZeRo` custody). *Blocked until an eligible, verified organization developer account exists.*
-   - **Direct Distribution (GitHub Releases, Official Website, Obtainium):** Dedicated **CertQ Direct-Distribution APK Signing Key** (`SuBZeRo` custody).
-   - **F-Droid (Mainline):** Source-built by F-Droid build servers and signed with **F-Droid's repository key** (not the direct-distribution APK).
-   - **IzzyOnDroid:** Consumes developer-signed APKs from GitHub Releases (signed with the **Direct-Distribution Key**) and verifies reproducible builds against source tags.
-2. **Local Production Signing + CI Build/Verification:**
-   - GitHub Actions runs tests, static analysis, license checks, and **unsigned/non-production verification builds** on PRs and tags—never holding production private keys in ordinary CI jobs.
-   - Production AAB and universal APK signing is performed locally by `SuBZeRo` using `keytool` / `apksigner` / `jarsigner` (or Gradle local signing config outside VCS), followed by signature verification, `SHA-256` checksum generation, release manifest creation, and manual upload/publication approval.
-3. **Offline Encrypted Custody:**
-   - Store keystores on an encrypted local volume + at least **two** offline encrypted backups (e.g., encrypted USB drives / offline encrypted archive), with strong unique passwords stored in an **offline password manager** physically/logically separated from the keystore files.
+Signing identities, private key material, backup material and access paths must remain separate by channel. A Play Upload Key must never be reused as the Direct-Distribution Key.
 
----
+## 3. Approved Custody and Backup Controls
 
-## 3. Security Rationale
+- Generate production signing keys locally only when a later milestone explicitly authorizes key generation.
+- Keep production keystores on an encrypted Windows volume outside the Git repository.
+- Maintain at least two offline encrypted backups in separate physical locations.
+- Keep passwords and recovery material separate from keystore files, in a separately protected offline password vault.
+- Restrict access to SuBZeRo.
+- Never put private keys, keystores, passwords, base64 key material or signing secrets in Git, CI logs, Antigravity prompts, chat or ordinary project folders.
+- Do not expose production signing keys to ordinary GitHub Actions jobs, pull-request workflows or fork workflows.
 
-- **Zero Long-Lived CI Key Exposure:** Ordinary CI jobs, PRs, and third-party GitHub Actions never have access to production private keys.
-- **Blast-Radius Isolation:** If the Play Upload Key is lost or compromised, Google Play Console supports Upload Key reset without affecting GitHub/IzzyOnDroid/Obtainium users.
-- **Auditability & Manual Gate:** Enforces `OD-011`'s requirement for manual human approval before any public release.
+## 4. Approved CI and Production Signing Model
 
----
+- GitHub Actions may run tests, static analysis, license/dependency checks, unsigned or non-production verification builds and artifact checks.
+- Production AAB and universal APK signing is performed locally by SuBZeRo using the relevant channel-specific key.
+- Verify signatures, package identity, version, signing-certificate fingerprint and SHA-256 checksums before release.
+- Generate a release manifest recording artifact names, versions, commit/tag identity, hashes and public signing-certificate fingerprints.
+- Every public release requires explicit human approval. Successful CI is not authorization to publish.
+- No automatic public publishing is authorized.
 
-## 4. Risks & Trade-Offs
+## 5. Mandatory Backup Restoration and Key-Compromise Recovery
 
-- **Manual Release Step:** Local signing requires `SuBZeRo` to run the documented signing & checksum verification step on Windows before publishing; slightly slower than one-click CI auto-publish, which is an intentional safety trade-off.
-- **Direct Key Permanence:** Losing or compromising the Direct-Distribution Key affects in-place upgrades for GitHub/Obtainium/IzzyOnDroid users (see [SIGNING_KEY_CUSTODY.md](../release-distribution/SIGNING_KEY_CUSTODY.md)).
+The encrypted `.certqbackup` format must be independently restorable after application uninstall/reinstall and must not depend on the old APK signing key, old installation, old device or an unavailable online service.
 
----
+Before production release readiness, the implementation and release documentation must demonstrate and document:
 
-## 5. Recovery Implications
+1. Export of a password-protected backup containing the supported user data and required local assets.
+2. Restoration onto a clean installation, including after uninstall/reinstall and, where supported, onto a different compatible Android device.
+3. Validation and staging of the complete backup before replacing existing local data.
+4. Transactional restore behavior: any validation, authentication, migration or write failure must leave existing local data intact, with no partial restore.
+5. A recovery test proving that backup decryption and restoration work without the old signing keystore or old device.
+6. Clear user instructions for preserving the backup and its passphrase separately.
 
-- **Play Upload Key:** Recoverable via Google Play Support upload-key reset without breaking Play Store user updates.
-- **Play App Signing Key:** Managed by Google; cannot be rotated by the developer without Play Store intervention/new app listing.
-- **Direct-Distribution Key:** **Irreplaceable** for in-place upgrades on existing installs; loss or compromise requires key rotation with user uninstall/reinstall migration (preserve local data via encrypted `.certqbackup` export/restore!).
-- **F-Droid Key:** Managed by F-Droid infrastructure.
+**Signing-key compromise or loss is a separate incident from backup restoration.** A backup restores CertQ data; it does not restore Android's ability to accept updates signed by a different key.
 
----
+If the Direct-Distribution Key is lost or compromised, Android normally rejects an APK signed with a replacement certificate as an in-place update. The documented recovery path must therefore explain that users may need to install a separately signed replacement after uninstalling the previous app, then restore their independently created `.certqbackup`. Do not promise seamless migration or automatic data transfer across that signature boundary. Warn users to verify that a valid backup and its passphrase are available before uninstalling. Any alternative migration path must be technically validated and must not weaken Android signature checks.
 
-## 6. Outstanding Questions (Before Key Generation)
+For a suspected compromise: stop distribution of affected artifacts, preserve evidence, publish an incident notice through trusted channels, assess which signing identity was exposed, notify affected distribution providers, and follow the channel-specific replacement/recovery procedure. Treat an exposed private key as compromised; merely changing its password does not restore trust.
 
-1. Confirm **Option B (local production signing, CI builds/verifies unsigned)** vs. **Option C (gated GitHub Environment signing)** for M8 release execution.
-2. Confirm **Google Play Organization Developer Account** timeline (`OD-010` — Play release remains blocked until verified).
-3. Confirm **IzzyOnDroid** reproducible-build and `<= 30 MB` universal APK compliance once M2/M5 builds exist.
-4. Confirm exact **Android Keystore / `.jks` vs. PKCS12 (`.p12`)** keystore format preference when generating keys in M8 (PKCS12 is standard in modern JDK 17 `keytool`).
+- **Play Upload Key:** Request an upload-key reset through Google Play's supported process; this does not change the Play App Signing identity.
+- **Play App Signing Key:** Follow Google's supported incident and key-upgrade process; do not claim the developer can freely replace it.
+- **Direct-Distribution Key:** Treat as a continuity-critical identity. A replacement key breaks normal in-place upgrade compatibility for existing installs unless Android/provider-supported signing lineage mechanisms are available and validated for the specific distribution path. Do not assume such support.
+- **F-Droid repository key:** Follow F-Droid's repository-maintainer recovery process; it is not the developer's direct key.
+
+## 6. Risks and Trade-Offs
+
+- Local production signing is less convenient than cloud signing but keeps long-lived private keys out of routine CI.
+- Loss of the direct key can disrupt update continuity and require a user-managed reinstall and backup restore.
+- Offline revocation/notification cannot guarantee that every installed copy immediately learns of a compromised key.
+- Encrypted backups are only useful if users retain both the backup file and its passphrase.
+
+## 7. Deferred Work and Release Gates
+
+This approval does **not** authorize key generation, keystore creation/import, production signing configuration, GitHub secret configuration, APK/AAB production builds, or public publishing.
+
+Before any production key generation, prepare a separate execution plan and obtain explicit authorization. Before v1.0 release, complete backup restore testing, recovery runbooks, artifact verification and channel-specific distribution checks.
+
+## 8. Approval Record
+
+- **Decision:** Option B approved, subject to mandatory backup restoration and signing-key compromise recovery documentation.
+- **Approved by:** SuBZeRo
+- **Approval date:** 16 December 2026
+- **Production key generation:** Not authorized.
+- **Production signing configuration:** Not authorized.
+- **Public release/publishing:** Not authorized by this decision.

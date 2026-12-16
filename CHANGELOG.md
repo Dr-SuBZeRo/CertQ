@@ -4,6 +4,24 @@ All notable changes to CertQ documentation and future releases will be documente
 
 ---
 
+## [0.6.0-docs] — 2026-12-16 (OD-013 Approved: Sequential versionCode Governance)
+
+### Added
+- Added the OD-013 decision record approving a global sequential positive-integer Android `versionCode` counter, independent of semantic `versionName`.
+- Added the version-code reservation ledger and documented the planned single machine-readable `version.properties` source.
+
+### Changed
+- Updated the Product Decisions register, signing/versioning strategy and release engineering plan.
+- Defined reservation, cancellation, promotion, hotfix, cross-channel consistency and reconciliation rules.
+- Aligned the planned CI/release flow with OD-012: CI does not hold production keys or perform production signing; local signing and manual publication approval remain required.
+
+### Security and implementation boundaries
+- No Android implementation, Gradle configuration, `version.properties`, executable CI workflow or release candidate created.
+- No version code has been reserved or consumed; the initial counter remains 1.
+- No production keys generated/imported, no production signing configuration, and no APK/AAB signed or published.
+
+---
+
 ## [0.5.0-docs] — 2026-12-16 (OD-012 Approved: Signing-Key Custody & Recovery)
 
 ### Changed

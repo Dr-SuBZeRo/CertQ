@@ -1,117 +1,250 @@
-<p align="center">
-  <img src="assets/branding/logo/logo.png" alt="CertQ — Medical Certificates, Made Simple." width="520" />
-</p>
+<div align="center">
 
-<h1 align="center">CertQ</h1>
+  <img src="assets/branding/logo/logo.png" alt="CertQ — Medical Certificates, Made Simple" width="520">
 
-<p align="center">
-  <strong>Medical Certificates, Made Simple.</strong><br/>
-  Offline-first, privacy-focused Android application for doctors, clinics, and hospitals in India.
-</p>
+  # CertQ
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-00529B.svg" alt="License: Apache 2.0" /></a>
-  <img src="https://img.shields.io/badge/Platform-Android_8.0%E2%80%9316_(API_26%E2%80%9336)-00B4D8.svg" alt="Platform: Android API 26-36" />
-  <img src="https://img.shields.io/badge/Status-Planning_%26_Architecture_(M1A)-1E293B.svg" alt="Status: Planning & Architecture (M1A)" />
-  <img src="https://img.shields.io/badge/Architecture-Offline--First_%7C_FOSS-0F766E.svg" alt="Offline-First | FOSS" />
-</p>
+  **Medical Certificates, Made Simple.**
 
----
+  Offline-first medical certificate management for Android.
 
-> [!NOTE]
-> **Project Stage:** CertQ is currently in **Milestone 1A (Planning, Architecture Decisions & Repository Organization)**. No Android application source code or release APKs have been published yet.
+  <a href="https://github.com/Dr-SuBZeRo/CertQ"><img src="https://img.shields.io/badge/Project-Active%20Development-1769AA?style=for-the-badge" alt="Active development"></a>
+  <img src="https://img.shields.io/badge/Release-Pre--release%20only-64748b?style=for-the-badge" alt="Pre-release only">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-123B67?style=for-the-badge" alt="Apache 2.0"></a>
+  <img src="https://img.shields.io/badge/Android-API%2026%E2%80%9336-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android API 26 to 36">
 
-## Overview
+  <br>
 
-**CertQ** (`com.certq`) is a 100% free, advertisement-free, subscription-free, and offline-first Android application designed for registered medical practitioners, clinics, and hospitals in India to create, issue, sign, print, and manage professional medical certificates.
+  <a href="https://dr-subzero.github.io/certq/">Website</a> ·
+  <a href="https://dr-subzero.github.io/certq/privacy/">Privacy notice</a> ·
+  <a href="https://github.com/Dr-SuBZeRo/CertQ/issues">Issues</a> ·
+  <a href="https://github.com/Dr-SuBZeRo/CertQ/releases">Releases</a>
 
-CertQ is a **dedicated medical certificate management application** — not a Hospital Management System (HMS), Electronic Medical Record (EMR), or diagnostic system.
+</div>
 
 ---
 
-## Core Principles
+> [!IMPORTANT]
+> **Development status — 17 December 2026:** CertQ is an actively developed, pre-release Android application. The repository contains the Android source code and implementation through Milestone 3C. No production release or public installation package has been published. Certificate wording remains a proposal requiring review by practising doctors, and the generated PDF layouts still require developer/clinical acceptance on physical devices. Do not use this development build to issue real medical certificates.
 
-- **Offline-First & Local-Only:** Core workflows run completely without Internet connectivity, user registration, phone/email verification, or cloud accounts.
-- **Zero Tracking & FOSS Compliant:** No analytics, no telemetry, no advertising SDKs, no Google Play Services, and no Firebase.
-- **Institute-Centric Hierarchy:** Supports solo practitioners, multi-doctor clinics, and hospitals via `Institute -> Optional Departments -> Doctors`.
-- **Historical Integrity:** Issued certificates are immutable snapshots; controlled archival protects historical records when institutes, doctors, or patients are deactivated.
+## At a glance
+
+| | |
+|---|---|
+| **Application** | CertQ |
+| **Application ID** | com.certq |
+| **Platform** | Android |
+| **Minimum Android** | Android 8.0 · API 26 |
+| **Compile / target SDK** | API 36 |
+| **Language & UI** | Kotlin · Jetpack Compose · Material 3 |
+| **Architecture** | MVVM · layered / Clean Architecture |
+| **Local database** | Room · SQLite |
+| **Current development version** | 0.1.0-dev · versionCode 1 (development only) |
+| **Database schema** | Room schema version 6 |
+| **License** | Apache License 2.0 |
+| **Developer** | SuBZeRo |
+
+## What CertQ is
+
+CertQ is a focused certificate-management application for individual medical practitioners, clinics and hospitals in India. It is designed to help practitioners prepare, review, issue, print, share and maintain professional medical certificates.
+
+CertQ is **not** a Hospital Management System, Electronic Medical Record system, diagnostic tool or clinical decision-support system. It does not verify a practitioner's registration or replace professional judgement. The issuing practitioner remains responsible for the clinical assessment, certificate content and decision to issue.
+
+## Product principles
+
+- **Offline-first:** Core workflows are designed to operate locally without an Internet connection.
+- **Local data ownership:** Patient, practitioner, institute and certificate information is stored on the device.
+- **No mandatory account:** No sign-up, phone verification, email registration or cloud account is required.
+- **No advertising or subscriptions:** No ads, paid tiers, subscriptions or in-app purchases.
+- **No analytics or tracking SDKs:** No analytics, telemetry or advertising SDKs are included in the current application.
+- **Data minimisation:** Do not collect Aadhaar or unrelated government identifiers.
+- **Historical integrity:** Issued certificate identity and wording are preserved as snapshots; historical records must not be silently rewritten by later profile or template changes.
+- **FOSS direction:** Runtime dependencies are selected with free/open-source distribution requirements in mind.
+
+## Certificate workflows
+
+The product scope contains nine distinct certificate types. Each has its own typed payload, fields, validation and wording branches; they are not intended to be one generic form.
+
+| # | Certificate | Workflow focus |
+|---:|---|---|
+| 1 | Medical Leave / Sick Leave | Examination, treatment basis, leave period and return-to-duty information |
+| 2 | Medical Fitness | Explicit fitness decision, restrictions, review and validity |
+| 3 | Medical Fitness for Job Joining | Employer, designation, examination and role-related decision |
+| 4 | Medical Leave Extension | Link to earlier leave, reassessment and extension period |
+| 5 | General Medical Certificate | Stated purpose, clinical findings and doctor's opinion |
+| 6 | Hospital Admission | Admission details and explicit currently-admitted/discharged status |
+| 7 | Medical Attendance | One or more individual attendance dates |
+| 8 | Travel Fitness | Travel mode, route, period, decision and precautions |
+| 9 | School / College Medical | Student, institution and absence / fitness / missed-exam purpose |
+
+## Implemented development foundation
+
+The following capabilities are present in the current source tree. These are implementation milestones, not a claim that the application is production-ready.
+
+### Organisation and people
+- Institute / clinic / hospital profile management.
+- Optional institute-scoped department management.
+- Doctor profiles, institute associations and department assignment.
+- Offline searchable Indian modern-medicine medical council directory.
+- Patient registration, validation, search, details and certificate history.
+- Active institute and doctor context with association checks.
+
+### Certificate workflow
+- Nine typed certificate payloads and dedicated draft forms.
+- Draft auto-save, review state, archive / restore and safe draft deletion.
+- Certificate-specific validation and conditional fields.
+- Versioned template registry and wording renderer.
+- Diagnosis disclosure defaults to off; neutral pronouns are supported.
+- Certificate issue flow with numbering allocation and immutable identity snapshots.
+- Certificate history, void / replacement workflow and PDF preservation.
+
+### PDF and output
+- Android PdfDocument-based PDF generation.
+- A4, A5 and Legal page-size support in the implementation.
+- Selectable text, page continuation and certificate identity details.
+- Android Print Framework and user-initiated sharing integration.
+
+> [!WARNING]
+> Certificate wording in [CERTIFICATE_TEMPLATES.md](docs/certificates/CERTIFICATE_TEMPLATES.md) is explicitly marked **Proposed — requires practising doctor review**. PDF generation being implemented does not mean the current wording or layout has been clinically approved. Physical-device review remains essential.
+
+## Current development boundary
+
+The current implementation does **not** constitute a completed v1.0 release. The following product areas remain future work or require further verification:
+
+- Practitioner-reviewed and approved final wording for all nine certificate types.
+- Physical-device acceptance of every certificate PDF layout and print result.
+- Production-ready signature workflows and any cryptographic PDF-signing capability.
+- Encrypted portable .certqbackup export / restore and recovery verification.
+- QR authenticity / offline verification, including its trust model.
+- Optional application lock and biometric security.
+- Release signing, release automation, distribution-channel submissions and public release artifacts.
+
+A planned feature is not represented as an implemented feature. Consult the roadmap and decision register for the current approved scope.
+
+## Architecture overview
+
+\`\`\`text
+app/
+├── core/
+│   ├── data/          # Room entities, DAOs, migrations, repositories
+│   ├── designsystem/  # Compose components, theme, spacing and motion
+│   ├── domain/        # Models, validation, wording and ports
+│   ├── di/            # Dependency injection
+│   └── pdf/           # PDF generation, print and share
+├── feature/
+│   ├── onboarding/
+│   ├── organization/
+│   ├── doctors/
+│   ├── patients/
+│   ├── certificates/
+│   └── main/
+└── navigation/        # Application navigation
+
+docs/
+├── product/
+├── architecture/
+├── certificates/
+├── decisions/
+├── design/
+├── engineering/
+├── quality-testing/
+├── release-distribution/
+├── security-privacy/
+└── website/
+\`\`\`
+
+## Build from source
+
+### Requirements
+
+- Windows, macOS or Linux.
+- JDK 17.
+- Android SDK with platform 36 and the required Android build tools.
+- Git.
+
+The repository includes the Gradle Wrapper. Use it instead of relying on a globally installed Gradle version.
+
+### Windows
+
+\`\`\`powershell
+git clone https://github.com/Dr-SuBZeRo/CertQ.git
+cd CertQ
+.\gradlew.bat assembleDebug --no-daemon --max-workers=1
+\`\`\`
+
+Run the local JVM unit-test suite:
+
+\`\`\`powershell
+.\gradlew.bat testDebugUnitTest --no-daemon --max-workers=1
+\`\`\`
+
+Run Android Lint:
+
+\`\`\`powershell
+.\gradlew.bat lintDebug --no-daemon --max-workers=1
+\`\`\`
+
+The debug APK is generated at:
+
+\`\`\`text
+app/build/outputs/apk/debug/app-debug.apk
+\`\`\`
+
+This is a development build, not a production-signed release. Do not distribute it as a finished clinical product.
+
+## Documentation
+
+| Area | Documents |
+|---|---|
+| Product | [PRD](docs/product/PRD.md) · [Roadmap](docs/product/ROADMAP.md) |
+| Architecture | [Architecture](docs/architecture/ARCHITECTURE.md) · [Database schema](docs/architecture/DATABASE_SCHEMA.md) |
+| Certificate workflows | [Certificate specifications](docs/certificates/CERTIFICATE_SPECIFICATIONS.md) · [Field matrix](docs/certificates/CERTIFICATE_FIELD_MATRIX.md) · [Validation matrix](docs/certificates/CERTIFICATE_VALIDATION_MATRIX.md) |
+| Wording and PDF | [Template specification](docs/certificates/CERTIFICATE_TEMPLATES.md) · [Wording templates](docs/certificates/CERTIFICATE_WORDING_TEMPLATES.md) · [PDF layout](docs/certificates/CERTIFICATE_PDF_LAYOUT_SPECIFICATION.md) |
+| Design | [Design system](docs/design/DESIGN_SYSTEM.md) · [Screen specifications](docs/design/SCREEN_SPECIFICATIONS.md) |
+| Engineering | [Implementation checklist](docs/engineering/IMPLEMENTATION_CHECKLIST.md) · [Dependency register](docs/engineering/DEPENDENCY_REGISTER.md) · [Toolchain](docs/engineering/TOOLCHAIN_SETUP.md) |
+| Quality | [Testing strategy](docs/quality-testing/TESTING.md) |
+| Security and privacy | [Security policy](SECURITY.md) · [Privacy commitments](PRIVACY.md) |
+| Release | [Distribution strategy](docs/release-distribution/DISTRIBUTION_STRATEGY.md) · [Signing custody](docs/release-distribution/SIGNING_KEY_CUSTODY.md) |
+| Website | [Website plan](docs/website/WEBSITE_PLAN.md) · [Website content specification](docs/website/WEBSITE_CONTENT_SPECIFICATION.md) |
+
+## Security and privacy
+
+- Review [PRIVACY.md](PRIVACY.md) for the current privacy commitments.
+- Review [SECURITY.md](SECURITY.md) for vulnerability reporting.
+- The current Android manifest does not request the INTERNET permission.
+- Data export or sharing must be initiated by the user.
+- Do not submit real patient data, private keys, signing material or production credentials in GitHub issues.
+
+Security reports should follow the instructions in [SECURITY.md](SECURITY.md).
+
+## Project status and releases
+
+**Current status:** Active development · pre-release · Milestone 3C committed to main.
+
+There are currently no published GitHub Releases or production installation packages. When a release is approved, its version, signed artifacts, checksums and release notes will be published through the official [GitHub Releases page](https://github.com/Dr-SuBZeRo/CertQ/releases) and linked from the [CertQ website](https://dr-subzero.github.io/certq/).
+
+## Contributing
+
+This is an independently maintained project. Before proposing a change:
+
+1. Read the relevant product and architecture documents.
+2. Check the open and approved decisions in docs/decisions/PRODUCT_DECISIONS.md.
+3. Keep changes within the documented product scope.
+4. Include tests for domain logic, validation and database migrations where applicable.
+5. Never include patient information, signing keys or private credentials in commits or issue reports.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+## License
+
+CertQ is licensed under the [Apache License 2.0](LICENSE).
 
 ---
 
-## Supported Certificate Workflows (v1.0)
+<div align="center">
 
-CertQ implements **nine dedicated certificate workflows**, each with its own form, validation rules, wording configuration, PDF layout, signature placement, and unique numbering:
+**CertQ** · Medical Certificates, Made Simple.
 
-| # | Certificate Workflow | # | Certificate Workflow |
-| :---: | :--- | :---: | :--- |
-| 1 | Medical Leave / Sick Leave Certificate | 6 | Hospital Admission Certificate |
-| 2 | Medical Fitness Certificate | 7 | Medical Attendance Certificate |
-| 3 | Medical Fitness Certificate for Job Joining | 8 | Travel Fitness Certificate |
-| 4 | Medical Leave Extension Certificate | 9 | School/College Medical Certificate |
-| 5 | General Medical Certificate | | |
+Built with care by [SuBZeRo](https://github.com/Dr-SuBZeRo) · [Developer website](https://dr-subzero.github.io/)
 
----
-
-## Core Capabilities
-
-- **PDF Engine:** Vector, selectable-text PDFs in **A4**, **A5**, and **Legal** sizes using Android `PdfDocument`, Unicode font support, 5 predefined letterheads, custom logo/header upload, automatic institute monogram, optional offline QR, Android Print Framework printing, and `FileProvider` sharing.
-- **Signatures (v1.0):** Canvas-drawn signature, imported signature image, and manual print-and-sign *(visual signatures are never represented as cryptographic digital signatures)*.
-- **Security & Encrypted Backup:** Optional PIN/password and `BiometricPrompt` lock, Android Keystore protection, and password-encrypted backups with integrity verification and welcome-screen restore.
-- **9-Step Resumable Onboarding:** Auto-saves setup progress and allows immediate restore from backup on the Welcome screen.
-
----
-
-## Approved Technology Direction
-
-- **Platform Targets (`OD-001` Approved 16 Dec 2026):** `minSdk = 26` (Android 8.0), `compileSdk = 36` (Android 16), `targetSdk = 36` (Android 16).
-- **Planned Stack (`OD-002` Pending Approval):** Kotlin, Jetpack Compose, Material 3, MVVM + Clean Architecture, Room, DataStore, Hilt or Manual DI, Coroutines & Flow, Android `PdfDocument`, Android Print Framework, Android Keystore, and an evaluated FOSS offline QR library.
-
-<details>
-<summary><strong>Architecture & Organization Hierarchy (Mermaid Diagram)</strong></summary>
-
-```mermaid
-flowchart TB
-  Inst["Institute / Clinic / Hospital<br/>(Branding, Letterheads, Monogram)"]
-  Dept["Departments (Optional)<br/>Solo practitioners need zero departments"]
-  Doc["Doctors<br/>(Council Reg No., Optional HPR ID, Signature)"]
-  Cert["9 Dedicated Certificate Workflows<br/>(Immutable Issued Snapshots + Vector PDF)"]
-  Inst --> Dept --> Doc
-  Inst --> Doc
-  Doc --> Cert
-```
-
-</details>
-
----
-
-## Documentation Navigation
-
-Browse the full structured documentation in the **[CertQ Documentation Portal](docs/README.md)**:
-
-| Area | Key Documents |
-| :--- | :--- |
-| **Product** | [PRD](docs/product/PRD.md) · [Roadmap](docs/product/ROADMAP.md) |
-| **Decisions** | [Product Decisions](docs/decisions/PRODUCT_DECISIONS.md) · [ADR-001 (SDK Targets)](docs/decisions/ADR-001-SDK-TARGETS.md) · [ADR-002 (Dependency Policy)](docs/decisions/ADR-002-DEPENDENCY-POLICY.md) · [OD-012 (Signing Custody)](docs/decisions/OD-012-signing-key-custody.md) |
-| **Architecture & Design** | [Architecture](docs/architecture/ARCHITECTURE.md) · [Database Schema](docs/architecture/DATABASE_SCHEMA.md) · [Design System](docs/design/DESIGN_SYSTEM.md) · [Screen Specs](docs/design/SCREEN_SPECIFICATIONS.md) |
-| **Certificates & PDF** | [Certificate Rules](docs/certificates/CERTIFICATE_RULES.md) · [PDF Specification](docs/certificates/PDF_SPECIFICATION.md) |
-| **Security & Privacy** | [Security Policy](SECURITY.md) · [Privacy Policy](PRIVACY.md) |
-| **Engineering & QA** | [Checklist](docs/engineering/IMPLEMENTATION_CHECKLIST.md) · [Dependency Register](docs/engineering/DEPENDENCY_REGISTER.md) · [Toolchain](docs/engineering/TOOLCHAIN_SETUP.md) · [Testing](docs/quality-testing/TESTING.md) |
-| **Release & Website** | [Distribution Strategy](docs/release-distribution/DISTRIBUTION_STRATEGY.md) · [FOSS Compliance](docs/release-distribution/FOSS_COMPLIANCE.md) · [Signing Custody](docs/release-distribution/SIGNING_KEY_CUSTODY.md) · [Release Security](docs/release-distribution/RELEASE_SECURITY.md) · [Website Plan](docs/website/WEBSITE_PLAN.md) |
-
----
-
-## Roadmap
-
-- **M0–M0.5 (Done):** Product foundation, release/distribution strategy, website plan, toolchain & IDE audit, public GitHub repository.
-- **M1A (Current):** `OD-001` approved, `OD-002` prepared, `docs/` & `assets/` hierarchy, GitHub templates & governance docs.
-- **M1B (Next):** Lock `OD-002`–`OD-014`, database schema, PDF coordinate grids, and design tokens.
-- **M2–M8 (Planned):** Android project setup, onboarding, org/patient/certificate engines, PDF/print/QR, encrypted backup, QA & multi-channel release.
-
----
-
-## Contributing, Security & License
-
-- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- **Security Reporting:** See [SECURITY.md](SECURITY.md) for responsible vulnerability disclosure.
-- **Changelog:** See [CHANGELOG.md](CHANGELOG.md).
-- **License:** Licensed under the [Apache License 2.0](LICENSE) — Copyright 2026 **SuBZeRo**.
+</div>

@@ -37,7 +37,7 @@
 - Finalize Room entities, migrations strategy, and FTS/search indexing in [DATABASE_SCHEMA.md](../architecture/DATABASE_SCHEMA.md).
 - Finalize exact Material 3 color tokens and typography in [DESIGN_SYSTEM.md](../design/DESIGN_SYSTEM.md).
 - Finalize PDF coordinate grids (A4, A5, Legal) and 5 letterhead templates in [PDF_SPECIFICATION.md](../certificates/PDF_SPECIFICATION.md).
-- Finalize exact field matrices and wording templates for all 9 certificate types in [CERTIFICATE_RULES.md](../certificates/CERTIFICATE_RULES.md).
+- Finalize exact field matrices and wording templates for all 9 certificate types in [CERTIFICATE_RULES.md](../certificates/CERTIFICATE_RULES.md), [CERTIFICATE_SPECIFICATIONS.md](../certificates/CERTIFICATE_SPECIFICATIONS.md), [CERTIFICATE_WORDING_TEMPLATES.md](../certificates/CERTIFICATE_WORDING_TEMPLATES.md), [CERTIFICATE_FIELD_MATRIX.md](../certificates/CERTIFICATE_FIELD_MATRIX.md), [CERTIFICATE_VALIDATION_MATRIX.md](../certificates/CERTIFICATE_VALIDATION_MATRIX.md), [CERTIFICATE_PDF_LAYOUT_SPECIFICATION.md](../certificates/CERTIFICATE_PDF_LAYOUT_SPECIFICATION.md), and [CERTIFICATE_REVIEW_CHECKLIST.md](../certificates/CERTIFICATE_REVIEW_CHECKLIST.md) *(drafted for developer/doctor review prior to M3B issuance)*.
 
 ### M2 — Android Project Setup & Core Foundation
 - Initialize Git repository and Android Gradle project (`com.certq`, Apache 2.0 `LICENSE`).

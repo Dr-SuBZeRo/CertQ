@@ -22,9 +22,13 @@ import com.certq.core.designsystem.component.FloatingIslandNavBar
 import com.certq.core.designsystem.component.TopLevelDestination
 import com.certq.core.domain.model.OnboardingStep
 import com.certq.feature.main.HistoryScreen
+import com.certq.feature.certificates.CertificateDraftFormScreen
+import com.certq.feature.certificates.CertificateDraftListScreen
+import com.certq.feature.certificates.CertificateDraftReviewScreen
+import com.certq.feature.certificates.CertificateDraftViewModel
+import com.certq.feature.certificates.NewCertificateWorkflowScreen
 import com.certq.feature.main.HomeScreen
 import com.certq.feature.main.MoreScreen
-import com.certq.feature.main.NewCertificateScreen
 import com.certq.feature.patients.AddEditPatientScreen
 import com.certq.feature.patients.PatientDetailsScreen
 import com.certq.feature.patients.PatientHistoryScreen
@@ -72,6 +76,7 @@ fun CertQNavHost(
     orgViewModel: OrganizationViewModel = hiltViewModel(),
     doctorViewModel: DoctorViewModel = hiltViewModel(),
     patientViewModel: PatientViewModel = hiltViewModel(),
+    certificateDraftViewModel: CertificateDraftViewModel = hiltViewModel(),
 ) {
     val setupState by viewModel.setupState.collectAsStateWithLifecycle()
     val activeInstituteState by orgViewModel.activeInstituteState.collectAsStateWithLifecycle()
@@ -378,15 +383,25 @@ fun CertQNavHost(
             }
 
             composable(TopLevelDestination.NEW_CERTIFICATE.route) {
-                NewCertificateScreen(
-                    setupState = state,
-                    onResumeSetup = navigateToResumeSetup,
+                NewCertificateWorkflowScreen(
+                    viewModel = certificateDraftViewModel,
+                    activeInstituteState = activeInstituteState,
+                    activeDoctorState = activeDoctorState,
+                    onManageInstitutes = { navController.navigate("organization/institutes") },
+                    onManageDoctors = { navController.navigate("doctors/list") },
+                    onRegisterNewPatient = { navController.navigate("patients/edit") },
+                    onOpenDraftForm = { draftId -> navController.navigate("certificates/draft/$draftId") },
+                    onOpenDraftList = { navController.navigate("certificates/drafts") },
                     contentPadding = innerPadding,
                 )
             }
 
             composable(TopLevelDestination.HISTORY.route) {
-                HistoryScreen(contentPadding = innerPadding)
+                CertificateDraftListScreen(
+                    viewModel = certificateDraftViewModel,
+                    onOpenDraft = { draftId -> navController.navigate("certificates/draft/$draftId") },
+                    contentPadding = innerPadding,
+                )
             }
 
             composable(TopLevelDestination.MORE.route) {
@@ -565,6 +580,49 @@ fun CertQNavHost(
                     patientId = patientId,
                     viewModel = patientViewModel,
                     onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable("certificates/drafts") {
+                CertificateDraftListScreen(
+                    viewModel = certificateDraftViewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenDraft = { draftId -> navController.navigate("certificates/draft/$draftId") },
+                )
+            }
+
+            composable(
+                route = "certificates/draft/{draftId}",
+                arguments = listOf(navArgument("draftId") { type = NavType.LongType }),
+            ) { entry ->
+                val draftId = entry.arguments?.getLong("draftId") ?: return@composable
+                CertificateDraftFormScreen(
+                    draftId = draftId,
+                    viewModel = certificateDraftViewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenReview = { id -> navController.navigate("certificates/review/$id") },
+                )
+            }
+
+            composable(
+                route = "certificates/review/{draftId}",
+                arguments = listOf(navArgument("draftId") { type = NavType.LongType }),
+            ) { entry ->
+                val draftId = entry.arguments?.getLong("draftId") ?: return@composable
+                CertificateDraftReviewScreen(
+                    draftId = draftId,
+                    viewModel = certificateDraftViewModel,
+                    onBack = { navController.popBackStack() },
+                    onEditDraft = { id ->
+                        navController.navigate("certificates/draft/$id") {
+                            popUpTo("certificates/draft/$id") { inclusive = true }
+                        }
+                    },
+                    onOpenDraftList = {
+                        navController.navigate("certificates/drafts") {
+                            popUpTo(TopLevelDestination.NEW_CERTIFICATE.route) { inclusive = false }
+                        }
+                    },
                 )
             }
         }

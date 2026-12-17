@@ -252,14 +252,35 @@ interface CertificateDao {
     @Query("SELECT * FROM certificates WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): CertificateEntity?
 
-    @Query("SELECT COUNT(*) FROM certificates WHERE instituteId = :instituteId AND status = 'DRAFT'")
+    @Query("SELECT * FROM certificates WHERE id = :id LIMIT 1")
+    fun observeById(id: Long): Flow<CertificateEntity?>
+
+    @Query(
+        "SELECT * FROM certificates WHERE status IN ('DRAFT', 'READY_FOR_REVIEW', 'ARCHIVED_DRAFT') " +
+            "ORDER BY updatedAt DESC, id DESC",
+    )
+    fun observeDrafts(): Flow<List<CertificateEntity>>
+
+    @Query(
+        "SELECT * FROM certificates WHERE patientId = :patientId AND status = 'ISSUED' " +
+            "ORDER BY issuedAt DESC, id DESC",
+    )
+    fun observeIssuedForPatient(patientId: Long): Flow<List<CertificateEntity>>
+
+    @Query("SELECT COUNT(*) FROM certificates WHERE instituteId = :instituteId AND status IN ('DRAFT', 'READY_FOR_REVIEW')")
     suspend fun countDraftsForInstitute(instituteId: Long): Int
 
-    @Query("SELECT COUNT(*) FROM certificates WHERE doctorId = :doctorId AND status = 'DRAFT'")
+    @Query("SELECT COUNT(*) FROM certificates WHERE doctorId = :doctorId AND status IN ('DRAFT', 'READY_FOR_REVIEW')")
     suspend fun countDraftsForDoctor(doctorId: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(certificate: CertificateEntity): Long
+
+    @Update
+    suspend fun update(certificate: CertificateEntity)
+
+    @Query("DELETE FROM certificates WHERE id = :id AND status IN ('DRAFT', 'READY_FOR_REVIEW', 'ARCHIVED_DRAFT')")
+    suspend fun deleteDraftById(id: Long): Int
 }
 
 @Dao

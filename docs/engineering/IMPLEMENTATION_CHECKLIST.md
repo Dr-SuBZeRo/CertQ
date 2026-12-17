@@ -63,7 +63,7 @@
 - [ ] Lock exact compatible dependency versions after `OD-002` approval
 - [ ] Finalize Material 3 color hex tokens and typography scale from official branding assets
 - [ ] Finalize Room entity definitions, foreign keys, indices, and archival flags
-- [ ] Finalize exact field schemas and wording templates for all 9 certificate types
+- [ ] Finalize exact field schemas and wording templates for all 9 certificate types *(drafted in `docs/certificates/CERTIFICATE_SPECIFICATIONS.md`, `CERTIFICATE_WORDING_TEMPLATES.md`, `CERTIFICATE_FIELD_MATRIX.md`, `CERTIFICATE_VALIDATION_MATRIX.md`, `CERTIFICATE_PDF_LAYOUT_SPECIFICATION.md`, and `CERTIFICATE_REVIEW_CHECKLIST.md` — awaiting developer/doctor review)*
 - [ ] Finalize `.certqbackup` encryption, KDF, and integrity verification specification
 - [ ] Finalize offline QR code payload schema and PDF coordinate layouts (A4, A5, Legal)
 

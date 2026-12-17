@@ -1,8 +1,8 @@
 # Development Roadmap — CertQ
 
-- **Document Version:** 1.0.0
+- **Document Version:** 1.1.0
 - **Owner:** SuBZeRo
-- **Status:** Baseline Plan
+- **Status:** Active Execution Plan (Synced with `main` @ `ff70bbe`)
 
 ---
 
@@ -12,13 +12,12 @@
 | :--- | :--- | :--- | :--- |
 | **M0** | Project Initialization & Product Foundation | Documentation baseline, constraints, decision log | **Done** |
 | **M0.5** | Release Engineering, Website & Dev Environment Foundation | Multi-channel distribution, website plan, toolchain & IDE audit, `.agents/` rules | **Done** |
-| **M1A** | Architecture Decision Record & Repo Organization | `OD-001` approved, `OD-002` prepared, `docs/` & `assets/` hierarchy, GitHub templates | **In Progress (Current)** |
-| **M1B** | Technical Design & Architecture Lock | Resolve `OD-002`–`OD-014`, lock DB schema, PDF specs, design tokens | Planned |
-| **M2** | Android Project Setup & Core Foundation | Gradle/Compose/Hilt/Room setup, branding assets, theme, Q loader, floating nav | Planned |
-| **M3** | Onboarding, Institute & Doctor Management | 9-step resumable onboarding, multi-institute, optional departments, council directory | Planned |
-| **M4** | Patient Management & Signature Engine | Mandatory patient fields, search, history protection, draw/import/manual signature | Planned |
-| **M5** | Certificate Engine (9 Workflows) & Templates | All 9 dedicated forms, validation, drafts, numbering, void/replace, 5 letterheads | Planned |
-| **M6** | PDF Engine, Printing, Sharing & QR | A4/A5/Legal selectable-text PDFs, Unicode fonts, Print Framework, QR, preservation | Planned |
+| **M1A** | Architecture Decision Record & Repo Organization | `OD-001` approved, `OD-002` prepared, `docs/` & `assets/` hierarchy, GitHub templates | **Done** |
+| **M1B** | Technical Design & Signing Custody Lock | `OD-011` & `OD-012` approved; `OD-002`–`OD-009`, `OD-013`–`OD-014` remain `OPEN` | **Done (Design Lock Partial)** |
+| **M2A–2C** | App Foundation, Onboarding, Org, Doctors & Patients | Material 3 Design System v1.0, Institute-first onboarding, Multi-institute/dept, Doctor + NMC directory, Patient CRUD/search/history | **Implemented (`ff70bbe`)** |
+| **M3A** | Certificate Management Foundation (Drafts) | 9 typed certificate models, `CertificateValidator`, `CertificateDraftRepository`, auto-save forms, draft review & list | **Implemented (`ff70bbe`)** |
+| **Spec Review** | Finalise 9 Certificate Workflows Before Issuance | Complete specs, wording templates, field/validation/PDF matrices, review checklist | **Requires developer/doctor review** |
+| **M3B** | Certificate Issuance Engine & PDF Generation | Numbering allocation, immutable snapshots, A4/A5/Legal `PdfDocument`, printing/sharing, void/replace | **Blocked (Awaiting Spec Approval)** |
 | **M7** | Security, App Lock & Encrypted Backup/Restore | PIN/Biometric lock, Keystore, encrypted `.certqbackup`, welcome-screen restore | Planned |
 | **M8** | QA, Hardening & Release Preparation | Unit/UI/PDF/backup tests, reduced-motion & accessibility audit, physical-device QA | Planned |
 

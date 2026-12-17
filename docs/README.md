@@ -31,8 +31,15 @@ Welcome to the **CertQ** documentation portal. All product, architecture, design
 
 | Document | Description | Status |
 | :--- | :--- | :--- |
-| [CERTIFICATE_RULES.md](certificates/CERTIFICATE_RULES.md) | Nine certificate workflows, immutability, void and replacement. | Draft / Initial |
-| [PDF_SPECIFICATION.md](certificates/PDF_SPECIFICATION.md) | Paper sizes, selectable Unicode text, letterheads and QR. | Draft / Initial |
+| [CERTIFICATE_RULES.md](certificates/CERTIFICATE_RULES.md) | Nine certificate workflows, immutability, void and replacement. | Requires developer/doctor review |
+| [CERTIFICATE_SPECIFICATIONS.md](certificates/CERTIFICATE_SPECIFICATIONS.md) | Master specification for all 9 certificate workflows, leave policy, and safeguards. | Requires developer/doctor review |
+| [CERTIFICATE_WORDING_TEMPLATES.md](certificates/CERTIFICATE_WORDING_TEMPLATES.md) | Editable professional wording templates for all 9 certificate types. | Requires developer/doctor review |
+| [CERTIFICATE_FIELD_MATRIX.md](certificates/CERTIFICATE_FIELD_MATRIX.md) | Field-by-field `M`/`CM`/`O`/`AC`/`SG` classification across all 9 types. | Requires developer/doctor review |
+| [CERTIFICATE_VALIDATION_MATRIX.md](certificates/CERTIFICATE_VALIDATION_MATRIX.md) | Type-specific validation, date ordering, and 30-day review threshold rules. | Requires developer/doctor review |
+| [CERTIFICATE_PDF_LAYOUT_SPECIFICATION.md](certificates/CERTIFICATE_PDF_LAYOUT_SPECIFICATION.md) | A4/A5/Legal PDF layout zones, pagination, and watermark rules. | Requires developer/doctor review |
+| [CERTIFICATE_REVIEW_CHECKLIST.md](certificates/CERTIFICATE_REVIEW_CHECKLIST.md) | Sign-off checklist for developer and practitioner review prior to M3B. | Requires developer/doctor review |
+| [INDIAN_MEDICAL_COUNCIL_DIRECTORY.md](certificates/INDIAN_MEDICAL_COUNCIL_DIRECTORY.md) | Offline NMC State/UT Medical Council directory governance. | Implemented (v2026.12.1) |
+| [PDF_SPECIFICATION.md](certificates/PDF_SPECIFICATION.md) | Paper sizes, selectable Unicode text, letterheads, pagination, and QR. | Requires developer/doctor review |
 
 ## 4. Security & Privacy
 

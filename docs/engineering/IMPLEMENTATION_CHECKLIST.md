@@ -1,8 +1,8 @@
 # Implementation Checklist — CertQ
 
-- **Document Version:** 1.0.0
+- **Document Version:** 1.1.0
 - **Owner:** SuBZeRo
-- **Current Milestone:** M0 — Project Initialization & Product Foundation
+- **Current Milestone:** Post-M3A Certificate Specification Review (M3B Issuance Blocked Until Spec Approval)
 
 ---
 
@@ -67,6 +67,14 @@
 - [ ] Finalize `.certqbackup` encryption, KDF, and integrity verification specification
 - [ ] Finalize offline QR code payload schema and PDF coordinate layouts (A4, A5, Legal)
 
-## Milestone 2+: Implementation Milestones (Blocked Until M1B Complete)
-- [ ] Initialize Apache License 2.0 Android Gradle project (`com.certq`)
-- [ ] Implement core modules per M2–M8 in [ROADMAP.md](../product/ROADMAP.md)
+## Milestone 2–3A: Implemented Foundation (`main` @ `ff70bbe`)
+- [x] Initialize Apache License 2.0 Android Gradle project (`com.certq`), Room v4, DataStore, Hilt, and Design System v1.0
+- [x] Implement Institute-first onboarding, Multi-institute & Department management (M2A)
+- [x] Implement Doctor management, multi-institute associations & NMC Medical Council directory (M2B)
+- [x] Implement Patient registration, search, duplicate warnings, archival & history (M2C)
+- [x] Implement Certificate draft foundation for all 9 types, typed models, validation & auto-save (M3A)
+
+## Certificate Specification Review & Milestone 3B Gate
+- [ ] Developer & practitioner review/approval of `CERTIFICATE_REVIEW_CHECKLIST.md` and all 9 certificate specifications
+- [ ] Resolve `OD-004` (numbering format) and `OD-007` (void/replacement watermark rules)
+- [ ] Authorize Milestone 3B (Certificate Issuance Engine & PDF Generation)

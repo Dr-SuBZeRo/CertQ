@@ -1,132 +1,160 @@
 # Certificate Wording Templates — CertQ
 
-- **Document Version:** 1.0.0-review
+- **Document Version:** 1.1.0-review
 - **Owner:** SuBZeRo
-- **Status:** `Requires developer/doctor review` (Draft templates awaiting practitioner review before M3B)
-- **Rules:** Formal medical-document language; no automatic diagnosis generation; no automatic fitness declaration; no implication that CertQ verifies medical registration; editable by the practitioner in Templates/Certificate workflows.
+- **Status:** `Requires developer/doctor review` (Draft templates awaiting explicit practitioner/developer review before M3B)
+- **Rendering Rules (Mandatory for M3B):**
+  1. Neutral, formal medical-document language; no automatic diagnoses or clinical decisions.
+  2. Never imply that an unselected decision is a positive decision.
+  3. **Omit optional paragraphs/clauses cleanly when their fields are empty** — never print unresolved `{{...}}` placeholders or blank labels.
+  4. Keep doctor-entered clinical findings distinct from patient-reported history wherever relevant.
+  5. Clearly distinguish `{{examination_date}}` from `{{issue_date}}`.
+  6. Templates remain editable by the doctor; CertQ does not claim any template is legally prescribed or universally accepted without practitioner/institutional review.
 
 ---
 
 ## Common Header & Footer Placeholders
 
-- **Institute Block:** `{{institute_name}}`, `{{institute_address}}`, `{{institute_contact}}`, optional `{{institute_hfr_id}}`, `{{institute_cea_number}}`
-- **Document Metadata (Issuance Only):** `Certificate No.: {{certificate_number}}`, `Issue Date: {{issue_date}}`, `Place: {{issue_place}}`
-- **Patient Identity:** `{{patient_title}} {{patient_full_name}}`, `{{patient_dob_or_age}}`, `Identification Marks: (1) {{id_mark_1}}; (2) {{id_mark_2}}`
-- **Doctor Signature Block:** `{{doctor_name}}`, `{{doctor_qualification}}`, `{{doctor_specialization}}`, `{{doctor_medical_council}} — Reg. No.: {{doctor_reg_no}}`, optional `HPR ID: {{doctor_hpr_id}}`, `{{signature_block}}`
+- **Institute Block:** `{{institute_name}}`, `{{institute_address}}`, `{{institute_contact}}`, optional `{{department_name}}`, optional `{{institute_hfr_id}}`, optional `{{institute_cea_number}}`
+- **Issuance Metadata (Issuance Only):** `Certificate No.: {{certificate_number}}`, `Issue Date: {{issue_date}}`, optional `Place: {{issue_place}}` *(omitted if blank)*
+- **Patient Identity:** `{{patient_title}} {{patient_full_name}}` (`{{patient_dob_or_age}}`), `Identification Marks: (1) {{id_mark_1}}; (2) {{id_mark_2}}`
+- **Doctor Signature Block:** `{{doctor_name}}`, `{{doctor_qualification}}`, optional `{{doctor_specialization}}`, `{{doctor_medical_council}} — Reg. No.: {{doctor_reg_no}}`, optional `HPR ID: {{doctor_hpr_id}}`, `{{signature_block}}`
 
 ---
 
-## 1. Medical Leave / Sick Leave Certificate
-- **Status:** `Requires developer/doctor review`
+## 1. Medical Leave / Sick Leave Certificate (`Requires developer/doctor review`)
 
-> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was clinically examined by me on **{{examination_date}}**.
+> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was clinically examined on **{{examination_date}}**.
 >
-> **Clinical Findings / Medical Reason:** {{clinical_findings}} *(doctor-entered)*
+> **Clinical Findings / Medical Reason:** {{clinical_findings}}
 >
-> Based on the clinical examination, I recommend medical rest / leave of absence from **{{rest_start_date}}** to **{{rest_end_date}}** (**{{calculated_rest_days}} day(s)**, inclusive).
+> Based on the clinical examination, medical rest / leave of absence is recommended from **{{rest_start_date}}** to **{{rest_end_date}}** (**{{calculated_rest_days}} day(s)**, inclusive).
 >
-> **Additional Remarks:** {{additional_remarks}} *(optional)*
+> *(Include only if `additional_remarks` is non-empty:)*
+> **Additional Remarks:** {{additional_remarks}}
 
----
-
-## 2. Medical Fitness Certificate
-- **Status:** `Requires developer/doctor review`
-
-> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was clinically examined by me on **{{examination_date}}** for the purpose of **{{examination_purpose}}**.
->
-> **Clinical Fitness Assessment:** {{fitness_assessment}} *(doctor-entered)*
->
-> **Fitness Decision:** **{{fitness_decision}}** *(explicitly selected by doctor: Fit / Fit with Restrictions / Temporarily Unfit / Unfit)*
->
-> **Remarks / Restrictions:** {{remarks_or_restrictions}} *(mandatory when restricted or temporarily unfit)*
+*Note: Does not imply automatic fitness to resume duty after `{{rest_end_date}}`.*
 
 ---
 
-## 3. Medical Fitness Certificate for Job Joining
-- **Status:** `Requires developer/doctor review`
+## 2. Medical Fitness Certificate (`Requires developer/doctor review`)
 
-> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was clinically examined by me on **{{examination_date}}** in connection with joining employment at **{{employer_name}}** for the designation/role of **{{designation}}**.
+> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was clinically examined on **{{examination_date}}** for **{{examination_purpose}}**.
 >
-> **Occupational Fitness Assessment:** {{fitness_assessment}} *(doctor-entered)*
+> **Clinical Assessment:** {{fitness_assessment}}
 >
 > **Fitness Decision:** **{{fitness_decision}}** *(explicitly selected by doctor)*
 >
-> **Restrictions / Remarks:** {{remarks_or_restrictions}} *(mandatory when restricted or temporarily unfit)*
+> *(Include only if `remarks_or_restrictions` is non-empty:)*
+> **Remarks / Restrictions:** {{remarks_or_restrictions}}
 
 ---
 
-## 4. Medical Leave Extension Certificate
-- **Status:** `Requires developer/doctor review`
+## 3. Medical Fitness Certificate for Job Joining (`Requires developer/doctor review`)
 
-> In continuation of Medical Leave Certificate reference **{{original_certificate_reference}}** (original leave period: **{{original_leave_start_date}}** to **{{original_leave_end_date}}**), this is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was re-examined by me on **{{extension_examination_date}}**.
+> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was clinically examined on **{{examination_date}}** in connection with joining **{{employer_name}}** as **{{designation}}**.
 >
-> **Clinical Reason for Extension:** {{extension_reason}} *(doctor-entered)*
+> **Occupational Fitness Assessment:** {{fitness_assessment}}
 >
-> I recommend an extension of medical rest / leave from **{{extended_leave_start_date}}** to **{{extended_leave_end_date}}** (**{{calculated_extended_days}} day(s)**, inclusive).
+> **Fitness Decision:** **{{fitness_decision}}** *(explicitly selected by doctor)*
 >
-> **Additional Remarks:** {{additional_remarks}} *(optional)*
-
----
-
-## 5. General Medical Certificate
-- **Status:** `Requires developer/doctor review`
-
-> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was clinically examined by me on **{{examination_date}}** for the purpose of **{{certificate_purpose}}**.
->
-> **Relevant Clinical Findings / Medical Information:** {{clinical_findings}} *(doctor-entered)*
->
-> **Doctor's Remarks:** {{doctor_remarks}} *(optional)*
->
-> **Additional Information:** {{additional_info}} *(optional)*
+> *(Include only if `remarks_or_restrictions` is non-empty:)*
+> **Restrictions / Remarks:** {{remarks_or_restrictions}}
 
 ---
 
-## 6. Hospital Admission Certificate
-- **Status:** `Requires developer/doctor review`
+## 4. Medical Leave Extension Certificate (`Requires developer/doctor review`)
+
+> In continuation of Medical Leave Certificate reference **{{original_certificate_reference}}** (original leave period: **{{original_leave_start_date}}** to **{{original_leave_end_date}}**), **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was re-examined on **{{extension_examination_date}}**.
+>
+> **Clinical Reason for Extension:** {{extension_reason}}
+>
+> Extended medical rest / leave is recommended from **{{extended_leave_start_date}}** to **{{extended_leave_end_date}}** (**{{calculated_extended_days}} day(s)**, inclusive).
+>
+> *(Include only if `additional_remarks` is non-empty:)*
+> **Additional Remarks:** {{additional_remarks}}
+
+---
+
+## 5. General Medical Certificate (`Requires developer/doctor review`)
+
+> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was clinically examined on **{{examination_date}}** for **{{certificate_purpose}}**.
+>
+> **Clinical Findings / Medical Information:** {{clinical_findings}}
+>
+> *(Include only if `doctor_remarks` is non-empty:)*
+> **Doctor's Remarks:** {{doctor_remarks}}
+>
+> *(Include only if `additional_info` is non-empty:)*
+> **Additional Information:** {{additional_info}}
+
+---
+
+## 6. Hospital Admission Certificate (`Requires developer/doctor review`)
 
 > This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was admitted to **{{institute_name}}** on **{{admission_date}}**.
 >
-> **Admission Purpose / Reason:** {{admission_purpose}} *(doctor-entered)*
+> **Admission Purpose / Reason:** {{admission_purpose}}
 >
-> **Hospital / Ward Details:** {{hospital_details}} *(optional)*
+> *(Include only if `hospital_details` or `ipd_number` is non-empty:)*
+> **Hospital / Ward Details:** {{hospital_details}}
 >
-> **Discharge Date:** {{discharge_date}} *(included only when discharged; otherwise omitted or stated as currently under inpatient care per doctor confirmation)*
+> *(Include only if `admission_status` is approved and selected:)*
+> **Admission Status:** {{admission_status}}
 >
-> **Additional Remarks:** {{additional_remarks}} *(optional)*
+> *(Include only if `discharge_date` is non-empty:)*
+> **Discharge Date:** {{discharge_date}}
+>
+> *(Include only if `additional_remarks` is non-empty:)*
+> **Additional Remarks:** {{additional_remarks}}
 
 ---
 
-## 7. Medical Attendance Certificate
-- **Status:** `Requires developer/doctor review`
+## 7. Medical Attendance Certificate (`Requires developer/doctor review`)
 
 > This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, attended **{{institute_name}}** on **{{attendance_date_or_range}}** (**{{calculated_attendance_days}} day(s)**) for **{{attendance_purpose}}**.
 >
-> **Attendance Details:** {{attendance_details}} *(optional)*
+> *(Include only if `attendance_details` is non-empty:)*
+> **Attendance Details:** {{attendance_details}}
 >
-> **Additional Remarks:** {{additional_remarks}} *(optional)*
+> *(Include only if `additional_remarks` is non-empty:)*
+> **Additional Remarks:** {{additional_remarks}}
+
+*Note: Certifies outpatient/clinic attendance only; does not imply inpatient admission or recommended bed rest unless separately certified.*
 
 ---
 
-## 8. Travel Fitness Certificate
-- **Status:** `Requires developer/doctor review`
+## 8. Travel Fitness Certificate (`Requires developer/doctor review`)
 
-> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was clinically examined by me on **{{examination_date}}** regarding intended travel on **{{travel_date_or_period}}** (Mode of travel: **{{travel_mode}}**).
+> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, was clinically examined on **{{examination_date}}** for intended travel on **{{travel_date_or_period}}**.
 >
-> **Travel Fitness Assessment:** {{fitness_assessment}} *(doctor-entered; applies only to the specified travel period and mode)*
+> *(Include only if `travel_mode` is non-empty:)*
+> **Intended Mode of Travel:** {{travel_mode}}
 >
-> **Travel Restrictions / Precautions:** {{travel_restrictions}} *(optional / conditionally mandatory if restricted)*
+> **Clinical Travel Assessment:** {{fitness_assessment}}
 >
-> **Additional Remarks:** {{additional_remarks}} *(optional)*
+> *(Include when proposed `travel_decision` is adopted & selected:)*
+> **Travel Fitness Decision:** **{{travel_decision}}** *(applies only to the specified travel period and mode)*
+>
+> *(Include only if `travel_restrictions` is non-empty:)*
+> **Travel Restrictions / Precautions:** {{travel_restrictions}}
+>
+> *(Include only if `additional_remarks` is non-empty:)*
+> **Additional Remarks:** {{additional_remarks}}
 
 ---
 
-## 9. School/College Medical Certificate
-- **Status:** `Requires developer/doctor review`
+## 9. School/College Medical Certificate (`Requires developer/doctor review`)
 
-> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, a student of **{{institution_name}}** ({{class_or_course}}), was clinically examined by me on **{{examination_date}}**.
+> This is to certify that **{{patient_title}} {{patient_full_name}}** ({{patient_dob_or_age}}), bearing identification marks **(1) {{id_mark_1}}** and **(2) {{id_mark_2}}**, of **{{institution_name}}** *(include `, {{class_or_course}}` only if non-empty)*, was clinically examined on **{{examination_date}}**.
 >
-> **Medical Assessment:** {{medical_assessment}} *(doctor-entered)*
+> *(Include when proposed `certificate_sub_purpose` is adopted & selected:)*
+> **Certificate Purpose:** {{certificate_sub_purpose}}
 >
-> **Absence / Leave Period:** {{absence_start_date}} to {{absence_end_date}} (**{{calculated_absence_days}} day(s)**) *(included when applicable)*
+> **Medical Assessment:** {{medical_assessment}}
 >
-> **Additional Remarks:** {{additional_remarks}} *(optional)*
+> *(Include only if both `absence_start_date` and `absence_end_date` are non-empty:)*
+> **Absence / Leave Period:** {{absence_start_date}} to {{absence_end_date}} (**{{calculated_absence_days}} day(s)**, inclusive)
+>
+> *(Include only if `additional_remarks` is non-empty:)*
+> **Additional Remarks:** {{additional_remarks}}

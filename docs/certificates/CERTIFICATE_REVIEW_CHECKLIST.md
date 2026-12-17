@@ -1,9 +1,9 @@
 # Certificate Specification Review Checklist — CertQ
 
-- **Document Version:** 1.0.0-review
+- **Document Version:** 1.1.0-review
 - **Owner:** SuBZeRo
 - **Status:** `Requires developer/doctor review`
-- **Purpose:** Sign-off gate before beginning **Milestone 3B (Certificate Issuance Engine & PDF Generation)**.
+- **Purpose:** Explicit sign-off gate before **Milestone 3B (Certificate Issuance Engine & PDF Generation)**.
 
 ---
 
@@ -25,10 +25,12 @@
 
 ## 2. Unresolved Decisions Requiring Developer / Doctor Approval
 
-1. **Conditional Restrictions Mandate (Types 2 & 3):** Confirm that `remarksOrRestrictions` must be mandatory when `fitnessDecision` is `FIT_WITH_RESTRICTIONS` or `TEMPORARILY_UNFIT`.
-2. **Leave Extension Date Continuity (Type 4):** Confirm whether `extendedLeaveStartDate` must strictly follow `originalLeaveEndDate + 1 day`, or if same-day boundary (`>= originalLeaveEndDate`) is permitted.
-3. **Travel Fitness Decision & Mode (Type 8):** Confirm adding an explicit `FitnessDecision` dropdown and structured travel mode selector (`Air`, `Rail`, `Road`, `Sea`, `Other`) in M3B.
-4. **Hospital Admission Status & IPD Ref (Type 6):** Confirm adding explicit `admissionStatus` (`Currently Admitted` / `Discharged`) and optional `ipdNumber`.
-5. **School/College Sub-Purpose (Type 9):** Confirm whether to add sub-purpose (`Medical Leave`, `Fitness to Resume`, `Activity/Exam Exemption`).
-6. **Common `Place` & Doctor Declaration:** Confirm how `Place` is sourced (institute city vs. explicit field) and exact wording of the pre-issue doctor confirmation declaration.
-7. **Certificate Numbering (`OD-004`) & Void/Replace (`OD-007`):** Confirm default format (`CERTQ-{INST_CODE}-{YYYY}-{SEQ:05d}`) and void/replacement watermark rules before M3B.
+1. **Medical Leave 30-Day Review Threshold (Type 1):** Confirm the `> 30` calendar days non-blocking notice wording, explicit doctor acknowledgement requirement, and recording of that acknowledgement in the issuance audit trail (with no 30-day hard cap and no notice at `<= 30` days).
+2. **Leave Extension Date Continuity (Type 4):** Decide whether `extendedLeaveStartDate` must begin on `originalLeaveEndDate` or `originalLeaveEndDate + 1` calendar day, whether overlap is permitted in specific cases, and how wording should describe any overlap or gap.
+3. **Conditional Restrictions Mandate (Types 2, 3 & 8):** Confirm making `remarksOrRestrictions` / `travelRestrictions` mandatory when `Fit with Restrictions` or `Temporarily Unfit` is selected.
+4. **Travel Fitness Decision & Mode (Type 8):** Confirm adding explicit `travelDecision` (`Fit for specified travel`, `Fit with restrictions`, `Unfit for specified travel`) and structured `travelMode` (`Air`, `Rail`, `Road`, `Sea`, `Other`).
+5. **Hospital Admission Status & IPD Ref (Type 6):** Confirm adding explicit `admissionStatus` (`Currently Admitted` / `Discharged`) and optional `ipdNumber`.
+6. **School/College Sub-Purpose (Type 9):** Confirm adding `certificateSubPurpose` (`Medical absence/leave`, `Fitness to resume classes`, `Activity or examination-related medical exemption`).
+7. **Common `Place` & Doctor Declaration:** Confirm `Place` derivation/override rules and approve the pre-issue confirmation wording: *"I confirm that I have reviewed the information and clinical details in this certificate, and that the contents accurately reflect my assessment and professional judgement."*
+8. **PDF Coordinate Grids & Typography (`OD-003` / PDF Spec):** Confirm exact margins, font sizes, and letterhead layouts for A4, A5, and Legal.
+9. **Numbering (`OD-004`) & Void/Replace (`OD-007`):** Confirm default numbering format and void/replacement watermark rules before M3B.

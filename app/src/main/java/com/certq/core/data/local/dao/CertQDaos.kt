@@ -262,6 +262,12 @@ interface CertificateDao {
     fun observeDrafts(): Flow<List<CertificateEntity>>
 
     @Query(
+        "SELECT * FROM certificates WHERE status IN ('ISSUED', 'VOIDED', 'REPLACED') " +
+            "ORDER BY COALESCE(issuedAt, updatedAt) DESC, id DESC",
+    )
+    fun observeIssuedHistory(): Flow<List<CertificateEntity>>
+
+    @Query(
         "SELECT * FROM certificates WHERE patientId = :patientId AND status = 'ISSUED' " +
             "ORDER BY issuedAt DESC, id DESC",
     )

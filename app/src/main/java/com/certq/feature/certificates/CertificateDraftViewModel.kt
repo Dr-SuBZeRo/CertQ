@@ -7,6 +7,7 @@ import com.certq.core.data.local.entity.PatientEntity
 import com.certq.core.data.repository.CertificateDraftDetails
 import com.certq.core.data.repository.CertificateDraftRepository
 import com.certq.core.data.repository.CertificateDraftSummary
+import com.certq.core.data.repository.CertificateIssuanceRepository
 import com.certq.core.data.repository.DraftDeleteOutcome
 import com.certq.core.data.repository.DraftListFilter
 import com.certq.core.data.repository.PatientFilter
@@ -14,6 +15,7 @@ import com.certq.core.data.repository.PatientRepository
 import com.certq.core.domain.model.CertificateDraftStatus
 import com.certq.core.domain.model.CertificatePayload
 import com.certq.core.domain.model.CertificateType
+import com.certq.core.domain.model.PdfPaperSize
 import com.certq.core.domain.validation.CertificateValidationResult
 import com.certq.core.domain.validation.CertificateValidator
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -49,6 +51,7 @@ sealed interface DraftUiEvent {
 @HiltViewModel
 class CertificateDraftViewModel @Inject constructor(
     private val repository: CertificateDraftRepository,
+    private val issuanceRepository: CertificateIssuanceRepository,
     patientRepository: PatientRepository,
 ) : ViewModel() {
 
@@ -83,6 +86,9 @@ class CertificateDraftViewModel @Inject constructor(
 
     private val _isCreatingDraft = MutableStateFlow(false)
     val isCreatingDraft: StateFlow<Boolean> = _isCreatingDraft.asStateFlow()
+
+    private val _isIssuing = MutableStateFlow(false)
+    val isIssuing: StateFlow<Boolean> = _isIssuing.asStateFlow()
 
     private val _saveState = MutableStateFlow<DraftSaveState>(DraftSaveState.Idle)
     val saveState: StateFlow<DraftSaveState> = _saveState.asStateFlow()
@@ -234,6 +240,39 @@ class CertificateDraftViewModel @Inject constructor(
                     _events.tryEmit(DraftUiEvent.Message("Issued or voided certificates cannot be deleted."))
                 DraftDeleteOutcome.NotFound ->
                     _events.tryEmit(DraftUiEvent.Message("Draft not found."))
+            }
+        }
+    }
+
+    suspend fun getNumberingPreview(instituteId: Long): String =
+        issuanceRepository.getNumberingPreviewForInstitute(instituteId)
+
+    fun issueDraft(
+        draftId: Long,
+        paperSize: PdfPaperSize,
+        place: String?,
+        customWording: String?,
+        doctorConfirmed: Boolean,
+        onIssued: (Long) -> Unit,
+    ) {
+        if (_isIssuing.value) return
+        viewModelScope.launch {
+            _isIssuing.value = true
+            try {
+                issuanceRepository.issueDraft(
+                    draftId = draftId,
+                    paperSize = paperSize,
+                    place = place,
+                    customWording = customWording,
+                    doctorConfirmed = doctorConfirmed,
+                ).onSuccess { issued ->
+                    _events.tryEmit(DraftUiEvent.Message("Issued ${issued.entity.certificateNumber}."))
+                    onIssued(issued.entity.id)
+                }.onFailure { err ->
+                    _events.tryEmit(DraftUiEvent.Message(err.message ?: "Unable to issue certificate."))
+                }
+            } finally {
+                _isIssuing.value = false
             }
         }
     }

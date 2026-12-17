@@ -32,7 +32,9 @@ import androidx.compose.material.icons.rounded.MedicalInformation
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,17 +90,23 @@ import com.certq.core.designsystem.theme.CertQTheme
 import com.certq.core.domain.model.CertificateDraftStatus
 import com.certq.core.domain.model.CertificatePayload
 import com.certq.core.domain.model.CertificateType
+import com.certq.core.domain.model.CertificateWordingRenderer
 import com.certq.core.domain.model.FitnessDecision
 import com.certq.core.domain.model.GeneralMedicalPayload
 import com.certq.core.domain.model.HospitalAdmissionPayload
+import com.certq.core.domain.model.InstituteSnapshot
 import com.certq.core.domain.model.JobJoiningFitnessPayload
 import com.certq.core.domain.model.MedicalAttendancePayload
 import com.certq.core.domain.model.MedicalFitnessPayload
 import com.certq.core.domain.model.MedicalLeaveExtensionPayload
 import com.certq.core.domain.model.MedicalLeavePayload
+import com.certq.core.domain.model.PatientSnapshot
+import com.certq.core.domain.model.PdfPaperSize
 import com.certq.core.domain.model.SchoolCollegeMedicalPayload
+import com.certq.core.domain.model.SignatureMode
 import com.certq.core.domain.model.TravelFitnessPayload
 import com.certq.core.domain.validation.CertificateValidationResult
+import com.certq.core.domain.validation.PatientDobAgeHelper
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -1228,7 +1236,7 @@ private fun CertQDateField(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CertificateDraftReviewScreen(
     draftId: Long,
@@ -1236,9 +1244,19 @@ fun CertificateDraftReviewScreen(
     onBack: () -> Unit,
     onEditDraft: (Long) -> Unit,
     onOpenDraftList: () -> Unit,
+    onIssued: (Long) -> Unit,
 ) {
     val details by viewModel.observeDraftDetails(draftId).collectAsStateWithLifecycle(initialValue = null)
+    val isIssuing by viewModel.isIssuing.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    var numberingPreview by remember { mutableStateOf("CERTQ-...") }
+    var selectedPaperSize by rememberSaveable(draftId) { mutableStateOf(PdfPaperSize.A4) }
+    var placeText by rememberSaveable(draftId) { mutableStateOf("") }
+    var wordingText by rememberSaveable(draftId) { mutableStateOf("") }
+    var wordingInitialized by rememberSaveable(draftId) { mutableStateOf(false) }
+    var doctorConfirmed by rememberSaveable(draftId) { mutableStateOf(false) }
+    var showIssueConfirmDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -1248,10 +1266,61 @@ fun CertificateDraftReviewScreen(
         }
     }
 
+    val data = details
+    LaunchedEffect(data?.entity?.id, data?.payload) {
+        if (data != null) {
+            data.institute?.id?.let { instId ->
+                numberingPreview = viewModel.getNumberingPreview(instId)
+            }
+            if (!wordingInitialized && data.patient != null && data.institute != null) {
+                wordingText = CertificateWordingRenderer.render(
+                    payload = data.payload,
+                    patient = PatientSnapshot.fromEntity(data.patient),
+                    institute = InstituteSnapshot.fromEntity(data.institute),
+                )
+                wordingInitialized = true
+            }
+        }
+    }
+
+    if (showIssueConfirmDialog && data != null) {
+        AlertDialog(
+            onDismissRequest = { showIssueConfirmDialog = false },
+            title = { Text("Issue Certificate Permanently?") },
+            text = {
+                Text(
+                    "Issuing allocates a permanent certificate number, captures immutable identity snapshots, and generates the final ${selectedPaperSize.id} PDF. Issued certificates cannot be edited.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showIssueConfirmDialog = false
+                        viewModel.issueDraft(
+                            draftId = draftId,
+                            paperSize = selectedPaperSize,
+                            place = placeText,
+                            customWording = wordingText,
+                            doctorConfirmed = doctorConfirmed,
+                            onIssued = onIssued,
+                        )
+                    },
+                ) {
+                    Text("Confirm & Issue")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showIssueConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Draft Review", style = MaterialTheme.typography.titleLarge) },
+                title = { Text("Review & Issue", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -1261,7 +1330,6 @@ fun CertificateDraftReviewScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
-        val data = details
         if (data == null) {
             Box(
                 modifier = Modifier
@@ -1278,6 +1346,9 @@ fun CertificateDraftReviewScreen(
             return@Scaffold
         }
 
+        val sigMode = SignatureMode.entries.firstOrNull { it.name == data.doctor?.signatureMode }
+            ?: SignatureMode.MANUAL_PRINT_AND_SIGN
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -1291,7 +1362,7 @@ fun CertificateDraftReviewScreen(
             item {
                 CertQInfoPanel(
                     title = "Draft — Not Issued",
-                    body = "This record is an unissued draft. No certificate number has been allocated and no official PDF has been generated.",
+                    body = "Number Preview: $numberingPreview (Preview only — not an allocated number. Official number and PDF are created only when you confirm issuance.)",
                     tone = InfoPanelTone.WARNING,
                 )
             }
@@ -1303,7 +1374,7 @@ fun CertificateDraftReviewScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Certificate Summary", style = MaterialTheme.typography.titleMedium)
+                        Text("Identity & Context", style = MaterialTheme.typography.titleMedium)
                         CertQStatusBadge(
                             label = data.draftStatus.label,
                             tone = if (data.validation.isValid) StatusBadgeTone.ENABLED else StatusBadgeTone.UNAVAILABLE,
@@ -1312,14 +1383,31 @@ fun CertificateDraftReviewScreen(
                     ContextRow("Certificate Type", data.certificateType.displayName)
                     ContextRow(
                         "Patient",
-                        data.patient?.let { "${it.title} ${it.fullName} (${it.primaryContact})" }
-                            ?: "Patient #${data.entity.patientId}",
+                        data.patient?.let {
+                            "${it.title} ${it.fullName} (${PatientDobAgeHelper.formatDisplay(it.dobOrAge)}) · ${it.primaryContact}"
+                        } ?: "Patient #${data.entity.patientId}",
                     )
-                    ContextRow("Institute", data.institute?.name ?: "Institute #${data.entity.instituteId}")
-                    ContextRow("Doctor", data.doctor?.fullName ?: "Doctor #${data.entity.doctorId}")
+                    if (data.patient != null) {
+                        ContextRow(
+                            "Identification Marks",
+                            "(1) ${data.patient.identificationMark1}\n(2) ${data.patient.identificationMark2}",
+                        )
+                    }
+                    ContextRow(
+                        "Institute",
+                        data.institute?.let { "${it.name}\n${it.address}" }
+                            ?: "Institute #${data.entity.instituteId}",
+                    )
                     if (data.department != null) {
                         ContextRow("Department", data.department.name)
                     }
+                    ContextRow(
+                        "Doctor",
+                        data.doctor?.let {
+                            "${it.fullName} (${it.qualification})\n${it.medicalCouncil} · Reg: ${it.registrationNumber}"
+                        } ?: "Doctor #${data.entity.doctorId}",
+                    )
+                    ContextRow("Signature Mode", sigMode.label)
                     ContextRow(
                         "Validation Status",
                         if (data.validation.isValid) {
@@ -1339,9 +1427,76 @@ fun CertificateDraftReviewScreen(
             }
 
             item {
+                CertQCard {
+                    Text("PDF Options & Final Wording", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Paper Size",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CertQTheme.colors.mutedText,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small),
+                        verticalArrangement = Arrangement.spacedBy(CertQSpacing.small),
+                    ) {
+                        PdfPaperSize.entries.forEach { sizeOption ->
+                            FilterChip(
+                                selected = selectedPaperSize == sizeOption,
+                                onClick = { selectedPaperSize = sizeOption },
+                                label = { Text(sizeOption.id) },
+                            )
+                        }
+                    }
+                    CertQFormTextField(
+                        value = placeText,
+                        onValueChange = { placeText = it },
+                        label = "Place (Optional, e.g., City)",
+                        imeAction = ImeAction.Next,
+                    )
+                    CertQFormTextField(
+                        value = wordingText,
+                        onValueChange = { wordingText = it },
+                        label = "Final Certificate Wording (Editable)",
+                        singleLine = false,
+                        minLines = 5,
+                        imeAction = ImeAction.Done,
+                    )
+                }
+            }
+
+            if (data.draftStatus.isEditable) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { doctorConfirmed = !doctorConfirmed }
+                            .padding(vertical = CertQSpacing.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = doctorConfirmed,
+                            onCheckedChange = { doctorConfirmed = it },
+                        )
+                        Text(
+                            text = "I confirm that I have reviewed the information and clinical details in this certificate, and that the contents accurately reflect my assessment and professional judgement.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(start = CertQSpacing.small),
+                        )
+                    }
+                }
+            }
+
+            item {
                 Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
                     if (data.draftStatus.isEditable) {
                         CertQPrimaryButton(
+                            text = "Issue Certificate",
+                            leadingIcon = Icons.Rounded.CheckCircle,
+                            enabled = data.validation.isValid && doctorConfirmed,
+                            loading = isIssuing,
+                            onClick = { showIssueConfirmDialog = true },
+                        )
+                        CertQSecondaryButton(
                             text = "Edit Draft",
                             leadingIcon = Icons.Rounded.Edit,
                             onClick = { onEditDraft(draftId) },
@@ -1358,7 +1513,7 @@ fun CertificateDraftReviewScreen(
                             onClick = { viewModel.restoreDraft(draftId) },
                         )
                     }
-                    CertQSecondaryButton(
+                    CertQGhostButton(
                         text = "Back to Draft List",
                         onClick = onOpenDraftList,
                     )

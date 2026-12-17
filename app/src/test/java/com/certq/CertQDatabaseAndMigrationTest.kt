@@ -269,6 +269,7 @@ class CertQDatabaseAndMigrationTest {
                 CertQMigrations.MIGRATION_1_2,
                 CertQMigrations.MIGRATION_2_3,
                 CertQMigrations.MIGRATION_3_4,
+                CertQMigrations.MIGRATION_4_5,
             )
             .allowMainThreadQueries()
             .build()

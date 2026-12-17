@@ -97,4 +97,16 @@ object CertQMigrations {
             db.execSQL("ALTER TABLE `doctors` ADD COLUMN `photoPath` TEXT")
         }
     }
+
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `certificate_numbering_configs` ADD COLUMN `lastIssuedYear` INTEGER")
+            db.execSQL("ALTER TABLE `certificates` ADD COLUMN `configSnapshotJson` TEXT")
+            db.execSQL("ALTER TABLE `certificates` ADD COLUMN `wordingText` TEXT")
+            db.execSQL("ALTER TABLE `certificates` ADD COLUMN `paperSize` TEXT")
+            db.execSQL("ALTER TABLE `certificates` ADD COLUMN `voidReason` TEXT")
+            db.execSQL("ALTER TABLE `certificates` ADD COLUMN `voidedAt` INTEGER")
+            db.execSQL("ALTER TABLE `certificates` ADD COLUMN `replacementReason` TEXT")
+        }
+    }
 }

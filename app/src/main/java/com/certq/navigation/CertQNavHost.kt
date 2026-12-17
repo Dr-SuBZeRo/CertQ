@@ -22,10 +22,13 @@ import com.certq.core.designsystem.component.FloatingIslandNavBar
 import com.certq.core.designsystem.component.TopLevelDestination
 import com.certq.core.domain.model.OnboardingStep
 import com.certq.feature.main.HistoryScreen
+import com.certq.feature.certificates.CertificateDetailScreen
 import com.certq.feature.certificates.CertificateDraftFormScreen
 import com.certq.feature.certificates.CertificateDraftListScreen
 import com.certq.feature.certificates.CertificateDraftReviewScreen
 import com.certq.feature.certificates.CertificateDraftViewModel
+import com.certq.feature.certificates.CertificateHistoryScreen
+import com.certq.feature.certificates.CertificateHistoryViewModel
 import com.certq.feature.certificates.NewCertificateWorkflowScreen
 import com.certq.feature.main.HomeScreen
 import com.certq.feature.main.MoreScreen
@@ -77,6 +80,7 @@ fun CertQNavHost(
     doctorViewModel: DoctorViewModel = hiltViewModel(),
     patientViewModel: PatientViewModel = hiltViewModel(),
     certificateDraftViewModel: CertificateDraftViewModel = hiltViewModel(),
+    certificateHistoryViewModel: CertificateHistoryViewModel = hiltViewModel(),
 ) {
     val setupState by viewModel.setupState.collectAsStateWithLifecycle()
     val activeInstituteState by orgViewModel.activeInstituteState.collectAsStateWithLifecycle()
@@ -397,9 +401,10 @@ fun CertQNavHost(
             }
 
             composable(TopLevelDestination.HISTORY.route) {
-                CertificateDraftListScreen(
-                    viewModel = certificateDraftViewModel,
-                    onOpenDraft = { draftId -> navController.navigate("certificates/draft/$draftId") },
+                CertificateHistoryScreen(
+                    viewModel = certificateHistoryViewModel,
+                    onOpenDetail = { certId -> navController.navigate("certificates/detail/$certId") },
+                    onOpenSavedDrafts = { navController.navigate("certificates/drafts") },
                     contentPadding = innerPadding,
                 )
             }
@@ -623,6 +628,25 @@ fun CertQNavHost(
                             popUpTo(TopLevelDestination.NEW_CERTIFICATE.route) { inclusive = false }
                         }
                     },
+                    onIssued = { issuedId ->
+                        navController.navigate("certificates/detail/$issuedId") {
+                            popUpTo(TopLevelDestination.NEW_CERTIFICATE.route) { inclusive = false }
+                        }
+                    },
+                )
+            }
+
+            composable(
+                route = "certificates/detail/{certificateId}",
+                arguments = listOf(navArgument("certificateId") { type = NavType.LongType }),
+            ) { entry ->
+                val certId = entry.arguments?.getLong("certificateId") ?: return@composable
+                CertificateDetailScreen(
+                    certificateId = certId,
+                    viewModel = certificateHistoryViewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenCertificate = { linkedId -> navController.navigate("certificates/detail/$linkedId") },
+                    onOpenReplacementDraft = { draftId -> navController.navigate("certificates/draft/$draftId") },
                 )
             }
         }

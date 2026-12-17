@@ -62,15 +62,12 @@ object CertificateValidator {
     }
 
     private fun validateMedicalLeave(p: MedicalLeavePayload, errors: MutableMap<String, String>) {
-        val examDate = parseDate(p.examinationDate, "examinationDate", "Clinical examination date is required.", errors)
+        parseDate(p.examinationDate, "examinationDate", "Clinical examination date is required.", errors)
         requireText(p.clinicalFindings, "clinicalFindings", "Clinical findings or medical reason is required.", MAX_LONG_TEXT, errors)
         val start = parseDate(p.restStartDate, "restStartDate", "Recommended rest start date is required.", errors)
         val end = parseDate(p.restEndDate, "restEndDate", "Recommended rest end date is required.", errors)
         if (start != null && end != null && end.isBefore(start)) {
             errors["restEndDate"] = "Rest end date cannot precede rest start date."
-        }
-        if (examDate != null && start != null && start.isBefore(examDate.minusDays(30))) {
-            errors["restStartDate"] = "Rest start date is too far before examination date."
         }
         checkMaxLength(p.additionalRemarks, "additionalRemarks", MAX_LONG_TEXT, errors)
     }

@@ -278,7 +278,7 @@ class DoctorAndCouncilTest {
         helper.writableDatabase.close()
 
         val migratedDb = Room.databaseBuilder(context, CertQDatabase::class.java, dbName)
-            .addMigrations(CertQMigrations.MIGRATION_3_4)
+            .addMigrations(CertQMigrations.MIGRATION_3_4, CertQMigrations.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
 

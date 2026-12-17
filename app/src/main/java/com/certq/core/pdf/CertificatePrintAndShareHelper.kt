@@ -1,0 +1,116 @@
+package com.certq.core.pdf
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+
+object CertificatePrintAndShareHelper {
+
+    fun createReadOnlyUri(context: Context, pdfFile: File): Uri =
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+
+    fun printPdf(
+        context: Context,
+        jobName: String,
+        pdfFile: File,
+    ): Result<Unit> = runCatching {
+        if (!pdfFile.exists()) error("Certificate PDF file is missing.")
+        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+            ?: error("System Print service is unavailable on this device.")
+
+        val adapter = object : PrintDocumentAdapter() {
+            override fun onLayout(
+                oldAttributes: PrintAttributes?,
+                newAttributes: PrintAttributes?,
+                cancellationSignal: CancellationSignal?,
+                callback: LayoutResultCallback,
+                extras: Bundle?,
+            ) {
+                if (cancellationSignal?.isCanceled == true) {
+                    callback.onLayoutCancelled()
+                    return
+                }
+                val info = PrintDocumentInfo.Builder("$jobName.pdf")
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                    .setPageCount(PrintDocumentInfo.PAGE_COUNT_UNKNOWN)
+                    .build()
+                callback.onLayoutFinished(info, true)
+            }
+
+            override fun onWrite(
+                pages: Array<out PageRange>?,
+                destination: ParcelFileDescriptor?,
+                cancellationSignal: CancellationSignal?,
+                callback: WriteResultCallback,
+            ) {
+                if (cancellationSignal?.isCanceled == true) {
+                    callback.onWriteCancelled()
+                    return
+                }
+                if (destination == null) {
+                    callback.onWriteFailed("Invalid print destination.")
+                    return
+                }
+                runCatching {
+                    FileInputStream(pdfFile).use { input ->
+                        FileOutputStream(destination.fileDescriptor).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                }.onFailure { err ->
+                    callback.onWriteFailed(err.message ?: "Failed to write PDF to print spooler.")
+                }
+            }
+        }
+        printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+    }
+
+    fun sharePdf(
+        context: Context,
+        certificateNumber: String,
+        pdfFile: File,
+    ): Result<Unit> = runCatching {
+        if (!pdfFile.exists()) error("Certificate PDF file is missing.")
+        val uri = createReadOnlyUri(context, pdfFile)
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Medical Certificate $certificateNumber")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(shareIntent, "Share Certificate PDF")
+        if (shareIntent.resolveActivity(context.packageManager) == null) {
+            error("No compatible application is available to share PDF files.")
+        }
+        context.startActivity(chooser)
+    }
+
+    fun openPdfPreview(
+        context: Context,
+        pdfFile: File,
+    ): Result<Unit> = runCatching {
+        if (!pdfFile.exists()) error("Certificate PDF file is missing.")
+        val uri = createReadOnlyUri(context, pdfFile)
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        if (viewIntent.resolveActivity(context.packageManager) == null) {
+            error("No PDF viewer application is available on this device.")
+        }
+        context.startActivity(viewIntent)
+    }
+}

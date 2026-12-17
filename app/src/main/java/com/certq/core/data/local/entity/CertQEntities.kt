@@ -165,6 +165,7 @@ data class CertificateNumberingConfigEntity(
     val nextSequence: Long = 1L,
     val includeYear: Boolean = true,
     val resetAnnually: Boolean = true,
+    val lastIssuedYear: Int? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
@@ -235,8 +236,14 @@ data class CertificateEntity(
     val instituteSnapshotJson: String? = null,
     val departmentSnapshotJson: String? = null,
     val patientSnapshotJson: String? = null,
+    val configSnapshotJson: String? = null,
+    val wordingText: String? = null,
+    val paperSize: String? = null,
     val pdfPath: String? = null,
     val issuedAt: Long? = null,
+    val voidReason: String? = null,
+    val voidedAt: Long? = null,
+    val replacementReason: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

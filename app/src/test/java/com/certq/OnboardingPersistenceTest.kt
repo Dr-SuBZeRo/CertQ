@@ -4,7 +4,13 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.certq.core.data.local.CertQDatabase
+import com.certq.core.data.local.entity.CertificateEntity
+import com.certq.core.data.local.entity.InstituteEntity
+import com.certq.core.data.local.entity.PatientEntity
 import com.certq.core.data.preferences.OnboardingPreferencesDataStore
+import com.certq.core.data.repository.DoctorRepository
+import com.certq.core.data.repository.OrganizationRepository
+import com.certq.core.data.repository.SaveDepartmentOutcome
 import com.certq.core.data.repository.SetupRepositoryImpl
 import com.certq.core.domain.model.OnboardingStep
 import com.certq.navigation.resolveResumeSetupRoute
@@ -14,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -28,6 +35,8 @@ class OnboardingPersistenceTest {
     private lateinit var context: Context
     private lateinit var db: CertQDatabase
     private lateinit var prefs: OnboardingPreferencesDataStore
+    private lateinit var orgRepo: OrganizationRepository
+    private lateinit var doctorRepo: DoctorRepository
     private lateinit var repo: SetupRepositoryImpl
 
     @Before
@@ -37,18 +46,57 @@ class OnboardingPersistenceTest {
             .allowMainThreadQueries()
             .build()
         prefs = OnboardingPreferencesDataStore(context)
+        runBlocking { prefs.clearAllForTesting() }
+        orgRepo = OrganizationRepository(
+            instituteDao = db.instituteDao(),
+            departmentDao = db.departmentDao(),
+            doctorDao = db.doctorDao(),
+            certificateDao = db.certificateDao(),
+            auditHistoryDao = db.auditHistoryDao(),
+            prefsDataStore = prefs,
+        )
+        doctorRepo = DoctorRepository(
+            doctorDao = db.doctorDao(),
+            instituteDao = db.instituteDao(),
+            departmentDao = db.departmentDao(),
+            certificateDao = db.certificateDao(),
+            auditHistoryDao = db.auditHistoryDao(),
+            prefsDataStore = prefs,
+        )
         repo = SetupRepositoryImpl(
             prefsDataStore = prefs,
             doctorDao = db.doctorDao(),
             instituteDao = db.instituteDao(),
+            departmentDao = db.departmentDao(),
             numberingConfigDao = db.numberingConfigDao(),
             auditHistoryDao = db.auditHistoryDao(),
+            organizationRepository = orgRepo,
+            doctorRepository = doctorRepo,
         )
     }
 
     @After
     fun teardown() {
         db.close()
+    }
+
+    @Test
+    fun `onboarding step sequence is institute-first with explicit association`() {
+        val ordered = OnboardingStep.entries.sortedBy { it.order }
+        assertEquals(
+            listOf(
+                OnboardingStep.WELCOME,
+                OnboardingStep.INSTITUTE_PROFILE,
+                OnboardingStep.DOCTOR_PROFILE,
+                OnboardingStep.DOCTOR_ASSOCIATION,
+                OnboardingStep.SIGNATURE_CONFIG,
+                OnboardingStep.NUMBERING_CONFIG,
+                OnboardingStep.SECURITY_PREFERENCES,
+                OnboardingStep.REVIEW,
+                OnboardingStep.COMPLETED,
+            ),
+            ordered,
+        )
     }
 
     @Test
@@ -82,5 +130,242 @@ class OnboardingPersistenceTest {
         assertFalse(state.prefs.onboardingCompleted)
         assertFalse(state.isReadyToIssue)
         assertEquals(OnboardingStep.SIGNATURE_CONFIG.route, resolveResumeSetupRoute(state))
+    }
+
+    @Test
+    fun `new institute then doctor registration updates in place without duplicates`() = runBlocking {
+        val instId1 = repo.saveInstituteDraft(
+            name = "City Clinic",
+            address = "12 MG Road, Bengaluru",
+            contact = "9876543210",
+            hfrId = "",
+            ceaNumber = "",
+            email = "",
+            website = "",
+            recordAudit = true,
+        )
+        // Re-saving during resumed onboarding updates the same institute instead of creating a duplicate
+        val instId2 = repo.saveInstituteDraft(
+            name = "City Clinic & Diagnostics",
+            address = "12 MG Road, Bengaluru",
+            contact = "9876543210",
+            hfrId = "",
+            ceaNumber = "",
+            email = "",
+            website = "",
+            recordAudit = true,
+        )
+        assertEquals(instId1, instId2)
+        assertEquals(1, db.instituteDao().observeActiveInstitutes().first().size)
+
+        val docId = repo.saveDoctorDraft(
+            fullName = "Dr. Asha Rao",
+            qualification = "MBBS, MD",
+            specialization = "General Medicine",
+            medicalCouncilId = "karnataka_mc",
+            medicalCouncil = "Karnataka Medical Council",
+            registrationNumber = "KMC-44210",
+            hprId = "",
+            contact = "",
+            recordAudit = true,
+        )
+        assertTrue(docId > 0L)
+
+        // Not yet associated -> cannot complete onboarding or issue certificates
+        val preAssocState = repo.setupState.first()
+        assertFalse(preAssocState.hasActiveAssociation)
+        assertFalse(preAssocState.isReadyToIssue)
+        assertTrue(repo.completeOnboarding().isFailure)
+        assertFalse(repo.setupState.first().prefs.onboardingCompleted)
+    }
+
+    @Test
+    fun `selecting existing institute and associating doctor with optional department succeeds`() = runBlocking {
+        val existingInstId = db.instituteDao().upsert(
+            InstituteEntity(
+                name = "Metro Hospital",
+                address = "45 Park Street, Kolkata",
+                contactNumber = "9123456780",
+            ),
+        )
+        assertTrue(repo.selectInstituteForOnboarding(existingInstId).isSuccess)
+
+        repo.saveDoctorDraft(
+            fullName = "Dr. Sen",
+            qualification = "MBBS",
+            specialization = "",
+            medicalCouncilId = "west_bengal_mc",
+            medicalCouncil = "West Bengal Medical Council",
+            registrationNumber = "WBMC-9910",
+            hprId = "",
+            contact = "",
+            recordAudit = true,
+        )
+
+        // Create department during association step without losing doctor draft
+        val deptOutcome = repo.createDepartmentForOnboarding(existingInstId, "General Medicine")
+        assertTrue(deptOutcome is SaveDepartmentOutcome.Saved)
+        val deptId = (deptOutcome as SaveDepartmentOutcome.Saved).departmentId
+
+        val assocResult = repo.associateDoctorWithSelectedInstitute(deptId)
+        assertTrue(assocResult.isSuccess)
+
+        val state = repo.setupState.first()
+        assertEquals(existingInstId, state.primaryInstitute?.id)
+        assertEquals("Dr. Sen", state.primaryDoctor?.fullName)
+        assertEquals(deptId, state.associatedDepartment?.id)
+        assertTrue(state.hasActiveAssociation)
+        assertTrue(state.isReadyToIssue)
+
+        assertTrue(repo.completeOnboarding().isSuccess)
+        assertTrue(repo.setupState.first().prefs.onboardingCompleted)
+    }
+
+    @Test
+    fun `cross-institute department assignment is rejected and does not complete onboarding`() = runBlocking {
+        val instA = repo.saveInstituteDraft(
+            name = "Institute A",
+            address = "Address A",
+            contact = "9000000001",
+            hfrId = "",
+            ceaNumber = "",
+            email = "",
+            website = "",
+            recordAudit = true,
+        )
+        val instB = db.instituteDao().upsert(
+            InstituteEntity(
+                name = "Institute B",
+                address = "Address B",
+                contactNumber = "9000000002",
+            ),
+        )
+        val deptInB = (orgRepo.saveDepartment(instB, null, "Cardiology") as SaveDepartmentOutcome.Saved).departmentId
+
+        repo.saveDoctorDraft(
+            fullName = "Dr. Vikram",
+            qualification = "MBBS",
+            specialization = "",
+            medicalCouncil = "Delhi Medical Council",
+            registrationNumber = "DMC-1234",
+            hprId = "",
+            contact = "",
+            recordAudit = true,
+        )
+
+        val failedAssoc = repo.associateDoctorWithSelectedInstitute(deptInB)
+        assertTrue(failedAssoc.isFailure)
+        assertFalse(repo.setupState.first().hasActiveAssociation)
+        assertTrue(repo.completeOnboarding().isFailure)
+        assertFalse(repo.setupState.first().prefs.onboardingCompleted)
+        assertEquals(instA, repo.setupState.first().primaryInstitute?.id)
+    }
+
+    @Test
+    fun `onboarding resume after process recreation restores step and drafts`() = runBlocking {
+        repo.saveInstituteDraft(
+            name = "Sunrise Clinic",
+            address = "10 Residency Road",
+            contact = "9988776655",
+            hfrId = "",
+            ceaNumber = "",
+            email = "",
+            website = "",
+            recordAudit = true,
+        )
+        repo.saveDoctorDraft(
+            fullName = "Dr. Meera",
+            qualification = "MBBS, DGO",
+            specialization = "",
+            medicalCouncil = "Tamil Nadu Medical Council",
+            registrationNumber = "TNMC-7788",
+            hprId = "",
+            contact = "",
+            recordAudit = true,
+        )
+        repo.setCurrentStep(OnboardingStep.DOCTOR_ASSOCIATION)
+
+        // Recreate repository/preferences wrapper against the same DataStore & Room DB
+        val recreatedRepo = SetupRepositoryImpl(
+            prefsDataStore = OnboardingPreferencesDataStore(context),
+            doctorDao = db.doctorDao(),
+            instituteDao = db.instituteDao(),
+            departmentDao = db.departmentDao(),
+            numberingConfigDao = db.numberingConfigDao(),
+            auditHistoryDao = db.auditHistoryDao(),
+            organizationRepository = orgRepo,
+            doctorRepository = doctorRepo,
+        )
+        val state = recreatedRepo.setupState.first()
+        assertEquals(OnboardingStep.DOCTOR_ASSOCIATION, state.prefs.currentStep)
+        assertEquals(OnboardingStep.DOCTOR_ASSOCIATION.route, resolveResumeSetupRoute(state))
+        assertEquals("Sunrise Clinic", state.primaryInstitute?.name)
+        assertEquals("Dr. Meera", state.primaryDoctor?.fullName)
+    }
+
+    @Test
+    fun `existing institute without doctor association recovers safely without losing certificate history`() = runBlocking {
+        val instId = repo.saveInstituteDraft(
+            name = "Legacy Clinic",
+            address = "Old Town",
+            contact = "9111122233",
+            hfrId = "",
+            ceaNumber = "",
+            email = "",
+            website = "",
+            recordAudit = true,
+        )
+        val docId = repo.saveDoctorDraft(
+            fullName = "Dr. Legacy",
+            qualification = "MBBS",
+            specialization = "",
+            medicalCouncil = "Maharashtra Medical Council",
+            registrationNumber = "MMC-5555",
+            hprId = "",
+            contact = "",
+            recordAudit = true,
+        )
+        val patientId = db.patientDao().upsert(
+            PatientEntity(
+                title = "Mr.",
+                fullName = "Test Patient",
+                dobOrAge = "30",
+                primaryContact = "9000011111",
+                identificationMark1 = "Mole on cheek",
+                identificationMark2 = "Scar on wrist",
+            ),
+        )
+        val certId = db.certificateDao().insert(
+            CertificateEntity(
+                certificateNumber = "CERTQ-2026-0001",
+                certificateType = "GENERAL_MEDICAL",
+                doctorId = docId,
+                instituteId = instId,
+                patientId = patientId,
+                doctorSnapshotJson = """{"fullName":"Dr. Legacy","qualification":"MBBS","reg":"MMC-5555"}""",
+                instituteSnapshotJson = """{"name":"Legacy Clinic","address":"Old Town"}""",
+                patientSnapshotJson = """{"fullName":"Test Patient"}""",
+                status = "ISSUED",
+            ),
+        )
+        // Simulate legacy/partial state: user entered app or completed setup, but association is missing
+        prefs.setHasEnteredApp(true)
+        prefs.setCurrentStep(OnboardingStep.COMPLETED)
+
+        val stateBeforeRecovery = repo.setupState.first()
+        assertFalse(stateBeforeRecovery.hasActiveAssociation)
+        assertFalse(stateBeforeRecovery.isReadyToIssue)
+        assertEquals(OnboardingStep.DOCTOR_ASSOCIATION.route, resolveResumeSetupRoute(stateBeforeRecovery))
+
+        // Recover by associating without altering existing records or certificate snapshots
+        assertTrue(repo.associateDoctorWithSelectedInstitute(null).isSuccess)
+        val stateAfter = repo.setupState.first()
+        assertTrue(stateAfter.hasActiveAssociation)
+        assertTrue(stateAfter.isReadyToIssue)
+        assertNull(stateAfter.associatedDepartment)
+        assertEquals(instId, stateAfter.primaryInstitute?.id)
+        assertEquals(docId, stateAfter.primaryDoctor?.id)
+        val preservedCert = db.certificateDao().observeAll().first().first { it.id == certId }
+        assertEquals("CERTQ-2026-0001", preservedCert.certificateNumber)
     }
 }

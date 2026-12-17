@@ -120,4 +120,8 @@ class OnboardingPreferencesDataStore @Inject constructor(
             prefs[Keys.CURRENT_STEP] = OnboardingStep.COMPLETED.name
         }
     }
+
+    internal suspend fun clearAllForTesting() {
+        context.certqDataStore.edit { it.clear() }
+    }
 }

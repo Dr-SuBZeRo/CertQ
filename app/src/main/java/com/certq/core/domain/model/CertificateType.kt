@@ -61,13 +61,14 @@ enum class SignatureMode(val label: String) {
 
 enum class OnboardingStep(val order: Int, val route: String) {
     WELCOME(0, "onboarding/welcome"),
-    DOCTOR_PROFILE(1, "onboarding/doctor"),
-    INSTITUTE_PROFILE(2, "onboarding/institute"),
-    SIGNATURE_CONFIG(3, "onboarding/signature"),
-    NUMBERING_CONFIG(4, "onboarding/numbering"),
-    SECURITY_PREFERENCES(5, "onboarding/security"),
-    REVIEW(6, "onboarding/review"),
-    COMPLETED(7, "main"),
+    INSTITUTE_PROFILE(1, "onboarding/institute"),
+    DOCTOR_PROFILE(2, "onboarding/doctor"),
+    DOCTOR_ASSOCIATION(3, "onboarding/association"),
+    SIGNATURE_CONFIG(4, "onboarding/signature"),
+    NUMBERING_CONFIG(5, "onboarding/numbering"),
+    SECURITY_PREFERENCES(6, "onboarding/security"),
+    REVIEW(7, "onboarding/review"),
+    COMPLETED(8, "main"),
     ;
 
     companion object {

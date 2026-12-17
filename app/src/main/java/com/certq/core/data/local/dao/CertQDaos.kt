@@ -189,8 +189,50 @@ interface PatientDao {
     @Query("SELECT * FROM patients WHERE isArchived = 0 ORDER BY fullName ASC")
     fun observeActivePatients(): Flow<List<PatientEntity>>
 
+    @Query("SELECT * FROM patients ORDER BY isArchived ASC, fullName ASC")
+    fun observeAllPatients(): Flow<List<PatientEntity>>
+
+    @Query("SELECT * FROM patients WHERE isArchived = 1 ORDER BY fullName ASC")
+    fun observeArchivedPatients(): Flow<List<PatientEntity>>
+
+    @Query(
+        "SELECT * FROM patients WHERE isArchived = 0 AND " +
+            "(fullName LIKE '%' || :query || '%' OR primaryContact LIKE '%' || :query || '%' " +
+            "OR CAST(id AS TEXT) = :query) " +
+            "ORDER BY fullName ASC",
+    )
+    fun searchActivePatients(query: String): Flow<List<PatientEntity>>
+
+    @Query(
+        "SELECT * FROM patients WHERE " +
+            "(fullName LIKE '%' || :query || '%' OR primaryContact LIKE '%' || :query || '%' " +
+            "OR CAST(id AS TEXT) = :query) " +
+            "ORDER BY isArchived ASC, fullName ASC",
+    )
+    fun searchAllPatients(query: String): Flow<List<PatientEntity>>
+
+    @Query(
+        "SELECT * FROM patients WHERE isArchived = 1 AND " +
+            "(fullName LIKE '%' || :query || '%' OR primaryContact LIKE '%' || :query || '%' " +
+            "OR CAST(id AS TEXT) = :query) " +
+            "ORDER BY fullName ASC",
+    )
+    fun searchArchivedPatients(query: String): Flow<List<PatientEntity>>
+
     @Query("SELECT * FROM patients WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): PatientEntity?
+
+    @Query("SELECT * FROM patients WHERE id = :id LIMIT 1")
+    fun observeById(id: Long): Flow<PatientEntity?>
+
+    @Query("SELECT * FROM patients WHERE isArchived = 0 AND id != :excludeId")
+    suspend fun getActivePatientsExcept(excludeId: Long): List<PatientEntity>
+
+    @Query("SELECT COUNT(*) FROM certificates WHERE patientId = :patientId")
+    suspend fun countLinkedCertificates(patientId: Long): Int
+
+    @Query("DELETE FROM patients WHERE id = :id")
+    suspend fun deleteById(id: Long)
 
     @Upsert
     suspend fun upsert(patient: PatientEntity): Long
@@ -200,6 +242,12 @@ interface PatientDao {
 interface CertificateDao {
     @Query("SELECT * FROM certificates ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<CertificateEntity>>
+
+    @Query(
+        "SELECT * FROM certificates WHERE patientId = :patientId " +
+            "ORDER BY COALESCE(issuedAt, updatedAt) DESC, id DESC",
+    )
+    fun observeByPatient(patientId: Long): Flow<List<CertificateEntity>>
 
     @Query("SELECT * FROM certificates WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): CertificateEntity?

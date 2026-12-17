@@ -2,6 +2,7 @@ package com.certq.feature.onboarding
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.certq.core.data.repository.SaveDepartmentOutcome
 import com.certq.core.data.repository.SetupRepositoryImpl
 import com.certq.core.data.repository.SetupSummaryState
 import com.certq.core.domain.model.OnboardingStep
@@ -36,6 +37,12 @@ class OnboardingViewModel @Inject constructor(
     private val _instituteErrors = MutableStateFlow(InstituteValidationResult())
     val instituteErrors: StateFlow<InstituteValidationResult> = _instituteErrors.asStateFlow()
 
+    private val _associationError = MutableStateFlow<String?>(null)
+    val associationError: StateFlow<String?> = _associationError.asStateFlow()
+
+    private val _reviewError = MutableStateFlow<String?>(null)
+    val reviewError: StateFlow<String?> = _reviewError.asStateFlow()
+
     fun resetDoctorErrors() {
         _doctorErrors.value = DoctorValidationResult()
     }
@@ -45,6 +52,7 @@ class OnboardingViewModel @Inject constructor(
         clearQualification: Boolean = false,
         clearCouncil: Boolean = false,
         clearRegNo: Boolean = false,
+        clearEmail: Boolean = false,
     ) {
         val curr = _doctorErrors.value
         _doctorErrors.value = curr.copy(
@@ -52,6 +60,7 @@ class OnboardingViewModel @Inject constructor(
             qualificationError = if (clearQualification) null else curr.qualificationError,
             medicalCouncilError = if (clearCouncil) null else curr.medicalCouncilError,
             registrationNumberError = if (clearRegNo) null else curr.registrationNumberError,
+            emailError = if (clearEmail) null else curr.emailError,
         )
     }
 
@@ -63,13 +72,25 @@ class OnboardingViewModel @Inject constructor(
         clearName: Boolean = false,
         clearAddress: Boolean = false,
         clearContact: Boolean = false,
+        clearEmail: Boolean = false,
+        clearWebsite: Boolean = false,
     ) {
         val curr = _instituteErrors.value
         _instituteErrors.value = curr.copy(
             nameError = if (clearName) null else curr.nameError,
             addressError = if (clearAddress) null else curr.addressError,
             contactError = if (clearContact) null else curr.contactError,
+            emailError = if (clearEmail) null else curr.emailError,
+            websiteError = if (clearWebsite) null else curr.websiteError,
         )
+    }
+
+    fun clearAssociationError() {
+        _associationError.value = null
+    }
+
+    fun clearReviewError() {
+        _reviewError.value = null
     }
 
     fun setCurrentStep(step: OnboardingStep) {
@@ -85,73 +106,22 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
-    fun persistDoctorDraft(
-        fullName: String,
-        qualification: String,
-        specialization: String,
-        medicalCouncil: String,
-        registrationNumber: String,
-        hprId: String,
-        contact: String,
-    ) {
-        viewModelScope.launch {
-            repository.saveDoctorDraft(
-                fullName = fullName,
-                qualification = qualification,
-                specialization = specialization,
-                medicalCouncil = medicalCouncil,
-                registrationNumber = registrationNumber,
-                hprId = hprId,
-                contact = contact,
-                recordAudit = false,
-            )
-        }
-    }
-
-    fun saveDoctorAndContinue(
-        fullName: String,
-        qualification: String,
-        specialization: String,
-        medicalCouncil: String,
-        registrationNumber: String,
-        hprId: String,
-        contact: String,
+    fun selectExistingInstituteAndContinue(
+        instituteId: Long,
         onSuccess: () -> Unit,
     ) {
-        val validation = SetupValidators.validateDoctor(
-            fullName = fullName,
-            qualification = qualification,
-            medicalCouncil = medicalCouncil,
-            registrationNumber = registrationNumber,
-        )
-        _doctorErrors.value = validation
-        if (!validation.isValid) {
-            // Still preserve partial/invalid entries in Room
-            persistDoctorDraft(
-                fullName,
-                qualification,
-                specialization,
-                medicalCouncil,
-                registrationNumber,
-                hprId,
-                contact,
-            )
-            return
-        }
-
         viewModelScope.launch {
-            repository.saveDoctorDraft(
-                fullName = fullName.trim(),
-                qualification = qualification.trim(),
-                specialization = specialization.trim(),
-                medicalCouncil = medicalCouncil.trim(),
-                registrationNumber = registrationNumber.trim(),
-                hprId = hprId.trim(),
-                contact = contact.trim(),
-                recordAudit = true,
-            )
-            repository.setCurrentStep(OnboardingStep.INSTITUTE_PROFILE)
-            onSuccess()
+            repository.selectInstituteForOnboarding(instituteId)
+                .onSuccess {
+                    _instituteErrors.value = InstituteValidationResult()
+                    repository.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _instituteErrors.value = InstituteValidationResult(
+                        nameError = err.message ?: "Unable to select institute.",
+                    )
+                }
         }
     }
 
@@ -192,6 +162,8 @@ class OnboardingViewModel @Inject constructor(
             name = name,
             address = address,
             contactNumber = contact,
+            email = email,
+            website = website,
         )
         _instituteErrors.value = validation
         if (!validation.isValid) {
@@ -210,8 +182,131 @@ class OnboardingViewModel @Inject constructor(
                 website = website.trim(),
                 recordAudit = true,
             )
-            repository.setCurrentStep(OnboardingStep.SIGNATURE_CONFIG)
+            repository.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
             onSuccess()
+        }
+    }
+
+    fun persistDoctorDraft(
+        fullName: String,
+        qualification: String,
+        specialization: String,
+        medicalCouncilId: String?,
+        medicalCouncil: String,
+        registrationNumber: String,
+        registrationDate: String,
+        hprId: String,
+        contact: String,
+        email: String,
+    ) {
+        viewModelScope.launch {
+            repository.saveDoctorDraft(
+                fullName = fullName,
+                qualification = qualification,
+                specialization = specialization,
+                medicalCouncilId = medicalCouncilId,
+                medicalCouncil = medicalCouncil,
+                registrationNumber = registrationNumber,
+                registrationDate = registrationDate,
+                hprId = hprId,
+                contact = contact,
+                email = email,
+                recordAudit = false,
+            )
+        }
+    }
+
+    fun saveDoctorAndContinue(
+        fullName: String,
+        qualification: String,
+        specialization: String,
+        medicalCouncilId: String?,
+        medicalCouncil: String,
+        registrationNumber: String,
+        registrationDate: String,
+        hprId: String,
+        contact: String,
+        email: String,
+        onSuccess: () -> Unit,
+    ) {
+        val validation = SetupValidators.validateDoctor(
+            fullName = fullName,
+            qualification = qualification,
+            medicalCouncil = medicalCouncil,
+            registrationNumber = registrationNumber,
+            email = email,
+        )
+        _doctorErrors.value = validation
+        if (!validation.isValid) {
+            persistDoctorDraft(
+                fullName = fullName,
+                qualification = qualification,
+                specialization = specialization,
+                medicalCouncilId = medicalCouncilId,
+                medicalCouncil = medicalCouncil,
+                registrationNumber = registrationNumber,
+                registrationDate = registrationDate,
+                hprId = hprId,
+                contact = contact,
+                email = email,
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            repository.saveDoctorDraft(
+                fullName = fullName.trim(),
+                qualification = qualification.trim(),
+                specialization = specialization.trim(),
+                medicalCouncilId = medicalCouncilId,
+                medicalCouncil = medicalCouncil.trim(),
+                registrationNumber = registrationNumber.trim(),
+                registrationDate = registrationDate.trim(),
+                hprId = hprId.trim(),
+                contact = contact.trim(),
+                email = email.trim(),
+                recordAudit = true,
+            )
+            repository.setCurrentStep(OnboardingStep.DOCTOR_ASSOCIATION)
+            onSuccess()
+        }
+    }
+
+    fun createDepartmentForAssociation(
+        instituteId: Long,
+        rawName: String,
+        onCreated: (Long) -> Unit,
+    ) {
+        viewModelScope.launch {
+            when (val outcome = repository.createDepartmentForOnboarding(instituteId, rawName)) {
+                is SaveDepartmentOutcome.Saved -> {
+                    _associationError.value = null
+                    onCreated(outcome.departmentId)
+                }
+                SaveDepartmentOutcome.DuplicateName -> {
+                    _associationError.value = "A department with this name already exists in the selected institute."
+                }
+                is SaveDepartmentOutcome.InvalidInput -> {
+                    _associationError.value = outcome.message
+                }
+            }
+        }
+    }
+
+    fun associateDoctorAndContinue(
+        departmentId: Long?,
+        onSuccess: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            repository.associateDoctorWithSelectedInstitute(departmentId)
+                .onSuccess {
+                    _associationError.value = null
+                    repository.setCurrentStep(OnboardingStep.SIGNATURE_CONFIG)
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _associationError.value = err.message ?: "Unable to associate doctor with the selected institute."
+                }
         }
     }
 
@@ -256,7 +351,13 @@ class OnboardingViewModel @Inject constructor(
     fun finishSetup(onComplete: () -> Unit) {
         viewModelScope.launch {
             repository.completeOnboarding()
-            onComplete()
+                .onSuccess {
+                    _reviewError.value = null
+                    onComplete()
+                }
+                .onFailure { err ->
+                    _reviewError.value = err.message ?: "Complete all required setup steps before finishing."
+                }
         }
     }
 }

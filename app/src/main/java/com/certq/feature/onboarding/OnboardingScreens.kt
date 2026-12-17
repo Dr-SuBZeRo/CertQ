@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.certq.R
 import com.certq.core.data.local.entity.CertificateNumberingConfigEntity
+import com.certq.core.data.local.entity.DepartmentEntity
 import com.certq.core.data.local.entity.DoctorEntity
 import com.certq.core.data.local.entity.InstituteEntity
 import com.certq.core.data.preferences.OnboardingPreferencesState
@@ -205,7 +206,7 @@ fun WelcomeScreen(
 @Composable
 private fun OnboardingScaffold(
     stepIndex: Int,
-    totalSteps: Int = 6,
+    totalSteps: Int = 7,
     title: String,
     subtitle: String,
     onBack: () -> Unit,
@@ -262,47 +263,274 @@ private fun OnboardingScaffold(
 }
 
 @Composable
+fun InstituteProfileSetupScreen(
+    institute: InstituteEntity?,
+    availableInstitutes: List<InstituteEntity>,
+    errors: InstituteValidationResult,
+    onResetErrors: () -> Unit,
+    onClearFieldError: (name: Boolean, address: Boolean, contact: Boolean, email: Boolean, website: Boolean) -> Unit,
+    onSelectExistingInstitute: (Long) -> Unit,
+    onDraftPersist: (
+        name: String,
+        address: String,
+        contact: String,
+        hfrId: String,
+        ceaNumber: String,
+        email: String,
+        website: String,
+    ) -> Unit,
+    onBack: () -> Unit,
+    onSaveAndContinue: (
+        name: String,
+        address: String,
+        contact: String,
+        hfrId: String,
+        ceaNumber: String,
+        email: String,
+        website: String,
+    ) -> Unit,
+) {
+    var name by rememberSaveable(institute?.id) { mutableStateOf(institute?.name ?: "") }
+    var address by rememberSaveable(institute?.id) { mutableStateOf(institute?.address ?: "") }
+    var contact by rememberSaveable(institute?.id) { mutableStateOf(institute?.contactNumber ?: "") }
+    var hfrId by rememberSaveable(institute?.id) { mutableStateOf(institute?.hfrId ?: "") }
+    var ceaNumber by rememberSaveable(institute?.id) { mutableStateOf(institute?.ceaNumber ?: "") }
+    var email by rememberSaveable(institute?.id) { mutableStateOf(institute?.email ?: "") }
+    var website by rememberSaveable(institute?.id) { mutableStateOf(institute?.website ?: "") }
+    var selectedExistingId by rememberSaveable(institute?.id) { mutableStateOf(institute?.id) }
+
+    LaunchedEffect(Unit) {
+        onResetErrors()
+    }
+
+    val latestPersist by rememberUpdatedState {
+        onDraftPersist(name, address, contact, hfrId, ceaNumber, email, website)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { latestPersist() }
+    }
+
+    OnboardingScaffold(
+        stepIndex = 1,
+        title = "Institute Setup",
+        subtitle = "Create or select your clinic / hospital",
+        onBack = {
+            latestPersist()
+            onBack()
+        },
+    ) {
+        if (availableInstitutes.isNotEmpty()) {
+            val ext = CertQTheme.colors
+            Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+                Text(
+                    text = "Existing Institutes",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Select an existing institute to continue, or update its details below.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ext.mutedText,
+                )
+                availableInstitutes.forEach { item ->
+                    val isSelected = selectedExistingId == item.id
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else ext.subtleBorder),
+                        color = if (isSelected) ext.selectedSurface else MaterialTheme.colorScheme.surface,
+                        onClick = { selectedExistingId = item.id },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(CertQSpacing.cardPadding),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = { selectedExistingId = item.id },
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = CertQSpacing.small),
+                                verticalArrangement = Arrangement.spacedBy(CertQSpacing.fine),
+                            ) {
+                                Text(
+                                    text = item.name.ifBlank { "Unnamed Institute Draft" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (isSelected) ext.onSelectedSurface else MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (item.address.isNotBlank()) {
+                                    Text(
+                                        text = item.address,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ext.mutedText,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                val chosenValid = availableInstitutes.firstOrNull {
+                    it.id == selectedExistingId &&
+                        it.name.isNotBlank() &&
+                        it.address.isNotBlank() &&
+                        it.contactNumber.isNotBlank()
+                }
+                if (chosenValid != null) {
+                    CertQSecondaryButton(
+                        text = "Use Selected Institute",
+                        onClick = { onSelectExistingInstitute(chosenValid.id) },
+                    )
+                }
+            }
+            HorizontalDivider(color = CertQTheme.colors.subtleBorder)
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+            Text(
+                text = if (availableInstitutes.isNotEmpty()) "Institute Details" else "Required Institute Details",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            CertQFormTextField(
+                value = name,
+                onValueChange = {
+                    name = it
+                    if (it.isNotBlank()) onClearFieldError(true, false, false, false, false)
+                },
+                label = "Institute / Clinic Name *",
+                errorMessage = errors.nameError,
+                imeAction = ImeAction.Next,
+            )
+            CertQFormTextField(
+                value = address,
+                onValueChange = {
+                    address = it
+                    if (it.isNotBlank()) onClearFieldError(false, true, false, false, false)
+                },
+                label = "Full Address *",
+                errorMessage = errors.addressError,
+                singleLine = false,
+                minLines = 2,
+                imeAction = ImeAction.Next,
+            )
+            CertQFormTextField(
+                value = contact,
+                onValueChange = {
+                    contact = it
+                    if (it.count { ch -> ch.isDigit() } >= 6) onClearFieldError(false, false, true, false, false)
+                },
+                label = "Primary Contact Number *",
+                errorMessage = errors.contactError,
+                imeAction = ImeAction.Next,
+                keyboardType = KeyboardType.Phone,
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+            Text(
+                text = "Optional Details",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            CertQFormTextField(
+                value = hfrId,
+                onValueChange = { hfrId = it },
+                label = "ABDM HFR ID (Optional)",
+                imeAction = ImeAction.Next,
+            )
+            CertQFormTextField(
+                value = ceaNumber,
+                onValueChange = { ceaNumber = it },
+                label = "CEA Registration Number (Optional)",
+                imeAction = ImeAction.Next,
+            )
+            CertQFormTextField(
+                value = email,
+                onValueChange = {
+                    email = it
+                    onClearFieldError(false, false, false, true, false)
+                },
+                label = "Email (Optional)",
+                errorMessage = errors.emailError,
+                imeAction = ImeAction.Next,
+                keyboardType = KeyboardType.Email,
+            )
+            CertQFormTextField(
+                value = website,
+                onValueChange = {
+                    website = it
+                    onClearFieldError(false, false, false, false, true)
+                },
+                label = "Website (Optional)",
+                errorMessage = errors.websiteError,
+                imeAction = ImeAction.Done,
+                keyboardType = KeyboardType.Uri,
+            )
+        }
+
+        CertQPrimaryButton(
+            text = "Save & Continue to Doctor",
+            onClick = { onSaveAndContinue(name, address, contact, hfrId, ceaNumber, email, website) },
+        )
+    }
+}
+
+@Composable
 fun DoctorProfileSetupScreen(
     doctor: DoctorEntity?,
+    instituteName: String?,
     errors: DoctorValidationResult,
     onResetErrors: () -> Unit,
-    onClearFieldError: (fullName: Boolean, qualification: Boolean, council: Boolean, regNo: Boolean) -> Unit,
+    onClearFieldError: (fullName: Boolean, qualification: Boolean, council: Boolean, regNo: Boolean, email: Boolean) -> Unit,
     onDraftPersist: (
         fullName: String,
         qualification: String,
         specialization: String,
+        medicalCouncilId: String?,
         medicalCouncil: String,
         registrationNumber: String,
+        registrationDate: String,
         hprId: String,
         contact: String,
+        email: String,
     ) -> Unit,
     onBack: () -> Unit,
     onSaveAndContinue: (
         fullName: String,
         qualification: String,
         specialization: String,
+        medicalCouncilId: String?,
         medicalCouncil: String,
         registrationNumber: String,
+        registrationDate: String,
         hprId: String,
         contact: String,
+        email: String,
     ) -> Unit,
 ) {
-    var fullName by rememberSaveable { mutableStateOf(doctor?.fullName ?: "") }
-    var qualification by rememberSaveable { mutableStateOf(doctor?.qualification ?: "") }
-    var specialization by rememberSaveable { mutableStateOf(doctor?.specialization ?: "") }
-    var medicalCouncil by rememberSaveable { mutableStateOf(doctor?.medicalCouncil ?: "") }
-    var registrationNumber by rememberSaveable { mutableStateOf(doctor?.registrationNumber ?: "") }
-    var hprId by rememberSaveable { mutableStateOf(doctor?.hprId ?: "") }
-    var contact by rememberSaveable { mutableStateOf(doctor?.contactNumber ?: "") }
+    var fullName by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.fullName ?: "") }
+    var qualification by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.qualification ?: "") }
+    var specialization by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.specialization ?: "") }
+    var medicalCouncilId by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.medicalCouncilId) }
+    var medicalCouncil by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.medicalCouncil ?: "") }
+    var registrationNumber by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.registrationNumber ?: "") }
+    var registrationDate by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.registrationDate ?: "") }
+    var hprId by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.hprId ?: "") }
+    var contact by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.contactNumber ?: "") }
+    var email by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.email ?: "") }
     var showCouncilPicker by rememberSaveable { mutableStateOf(false) }
 
     if (showCouncilPicker) {
         MedicalCouncilSelectorScreen(
-            selectedCouncilId = doctor?.medicalCouncilId,
+            selectedCouncilId = medicalCouncilId,
             selectedCouncilName = medicalCouncil,
-            onSelect = { _, name ->
+            onSelect = { id, name ->
+                medicalCouncilId = id
                 medicalCouncil = name
-                onClearFieldError(false, false, true, false)
+                onClearFieldError(false, false, true, false, false)
                 showCouncilPicker = false
             },
             onBack = { showCouncilPicker = false },
@@ -310,7 +538,6 @@ fun DoctorProfileSetupScreen(
         return
     }
 
-    // Ensure no validation errors show immediately on initial screen presentation
     LaunchedEffect(Unit) {
         onResetErrors()
     }
@@ -320,10 +547,13 @@ fun DoctorProfileSetupScreen(
             fullName,
             qualification,
             specialization,
+            medicalCouncilId,
             medicalCouncil,
             registrationNumber,
+            registrationDate,
             hprId,
             contact,
+            email,
         )
     }
 
@@ -332,9 +562,13 @@ fun DoctorProfileSetupScreen(
     }
 
     OnboardingScaffold(
-        stepIndex = 1,
-        title = "Doctor Profile",
-        subtitle = "Required practitioner details",
+        stepIndex = 2,
+        title = "Doctor Registration",
+        subtitle = if (!instituteName.isNullOrBlank()) {
+            "Register practitioner for $instituteName"
+        } else {
+            "Required practitioner details"
+        },
         onBack = {
             latestPersist()
             onBack()
@@ -345,9 +579,9 @@ fun DoctorProfileSetupScreen(
                 value = fullName,
                 onValueChange = {
                     fullName = it
-                    if (it.isNotBlank()) onClearFieldError(true, false, false, false)
+                    if (it.isNotBlank()) onClearFieldError(true, false, false, false, false)
                 },
-                label = "Full Name *",
+                label = "Full Registered Name *",
                 errorMessage = errors.fullNameError,
                 imeAction = ImeAction.Next,
             )
@@ -355,7 +589,7 @@ fun DoctorProfileSetupScreen(
                 value = qualification,
                 onValueChange = {
                     qualification = it
-                    if (it.isNotBlank()) onClearFieldError(false, true, false, false)
+                    if (it.isNotBlank()) onClearFieldError(false, true, false, false, false)
                 },
                 label = "Qualification * (e.g., MBBS, MD)",
                 errorMessage = errors.qualificationError,
@@ -365,7 +599,8 @@ fun DoctorProfileSetupScreen(
                 value = medicalCouncil,
                 onValueChange = {
                     medicalCouncil = it
-                    if (it.isNotBlank()) onClearFieldError(false, false, true, false)
+                    medicalCouncilId = null
+                    if (it.isNotBlank()) onClearFieldError(false, false, true, false, false)
                 },
                 label = "Medical Council *",
                 errorMessage = errors.medicalCouncilError,
@@ -381,7 +616,7 @@ fun DoctorProfileSetupScreen(
                 value = registrationNumber,
                 onValueChange = {
                     registrationNumber = it
-                    if (it.isNotBlank()) onClearFieldError(false, false, false, true)
+                    if (it.isNotBlank()) onClearFieldError(false, false, false, true, false)
                 },
                 label = "Registration Number *",
                 errorMessage = errors.registrationNumberError,
@@ -404,29 +639,49 @@ fun DoctorProfileSetupScreen(
             CertQFormTextField(
                 value = hprId,
                 onValueChange = { hprId = it },
-                label = "HPR ID (Optional)",
+                label = "ABDM HPR ID (Optional)",
+                imeAction = ImeAction.Next,
+            )
+            CertQFormTextField(
+                value = registrationDate,
+                onValueChange = { registrationDate = it },
+                label = "Registration Date (Optional)",
                 imeAction = ImeAction.Next,
             )
             CertQFormTextField(
                 value = contact,
                 onValueChange = { contact = it },
                 label = "Contact Number (Optional)",
-                imeAction = ImeAction.Done,
+                imeAction = ImeAction.Next,
                 keyboardType = KeyboardType.Phone,
+            )
+            CertQFormTextField(
+                value = email,
+                onValueChange = {
+                    email = it
+                    onClearFieldError(false, false, false, false, true)
+                },
+                label = "Email (Optional)",
+                errorMessage = errors.emailError,
+                imeAction = ImeAction.Done,
+                keyboardType = KeyboardType.Email,
             )
         }
 
         CertQPrimaryButton(
-            text = "Save & Continue to Institute",
+            text = "Save & Continue to Association",
             onClick = {
                 onSaveAndContinue(
                     fullName,
                     qualification,
                     specialization,
+                    medicalCouncilId,
                     medicalCouncil,
                     registrationNumber,
+                    registrationDate,
                     hprId,
                     contact,
+                    email,
                 )
             },
         )
@@ -434,133 +689,163 @@ fun DoctorProfileSetupScreen(
 }
 
 @Composable
-fun InstituteProfileSetupScreen(
+fun DoctorAssociationSetupScreen(
     institute: InstituteEntity?,
-    errors: InstituteValidationResult,
-    onResetErrors: () -> Unit,
-    onClearFieldError: (name: Boolean, address: Boolean, contact: Boolean) -> Unit,
-    onDraftPersist: (
-        name: String,
-        address: String,
-        contact: String,
-        hfrId: String,
-        ceaNumber: String,
-        email: String,
-        website: String,
-    ) -> Unit,
+    doctor: DoctorEntity?,
+    departments: List<DepartmentEntity>,
+    currentDepartmentId: Long?,
+    associationError: String?,
+    onClearError: () -> Unit,
+    onCreateDepartment: (instituteId: Long, name: String, onCreated: (Long) -> Unit) -> Unit,
     onBack: () -> Unit,
-    onSaveAndContinue: (
-        name: String,
-        address: String,
-        contact: String,
-        hfrId: String,
-        ceaNumber: String,
-        email: String,
-        website: String,
-    ) -> Unit,
+    onAssociateAndContinue: (departmentId: Long?) -> Unit,
 ) {
-    var name by rememberSaveable { mutableStateOf(institute?.name ?: "") }
-    var address by rememberSaveable { mutableStateOf(institute?.address ?: "") }
-    var contact by rememberSaveable { mutableStateOf(institute?.contactNumber ?: "") }
-    var hfrId by rememberSaveable { mutableStateOf(institute?.hfrId ?: "") }
-    var ceaNumber by rememberSaveable { mutableStateOf(institute?.ceaNumber ?: "") }
-    var email by rememberSaveable { mutableStateOf(institute?.email ?: "") }
-    var website by rememberSaveable { mutableStateOf(institute?.website ?: "") }
+    var selectedDepartmentId by rememberSaveable(institute?.id, currentDepartmentId) {
+        mutableStateOf(currentDepartmentId)
+    }
+    var newDepartmentName by rememberSaveable { mutableStateOf("") }
+    val ext = CertQTheme.colors
 
     LaunchedEffect(Unit) {
-        onResetErrors()
-    }
-
-    val latestPersist by rememberUpdatedState {
-        onDraftPersist(name, address, contact, hfrId, ceaNumber, email, website)
-    }
-
-    DisposableEffect(Unit) {
-        onDispose { latestPersist() }
+        onClearError()
     }
 
     OnboardingScaffold(
-        stepIndex = 2,
-        title = "Clinic / Hospital Profile",
-        subtitle = "Required institute details (departments optional)",
-        onBack = {
-            latestPersist()
-            onBack()
-        },
+        stepIndex = 3,
+        title = "Institute Association",
+        subtitle = "Link doctor to the selected institute",
+        onBack = onBack,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-            CertQFormTextField(
-                value = name,
-                onValueChange = {
-                    name = it
-                    if (it.isNotBlank()) onClearFieldError(true, false, false)
-                },
-                label = "Institute / Clinic Name *",
-                errorMessage = errors.nameError,
-                imeAction = ImeAction.Next,
+        CertQCard {
+            Text(
+                text = "Association Context",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
-            CertQFormTextField(
-                value = address,
-                onValueChange = {
-                    address = it
-                    if (it.isNotBlank()) onClearFieldError(false, true, false)
-                },
-                label = "Full Address *",
-                errorMessage = errors.addressError,
-                singleLine = false,
-                minLines = 2,
-                imeAction = ImeAction.Next,
-            )
-            CertQFormTextField(
-                value = contact,
-                onValueChange = {
-                    contact = it
-                    if (it.count { ch -> ch.isDigit() } >= 6) onClearFieldError(false, false, true)
-                },
-                label = "Contact Number *",
-                errorMessage = errors.contactError,
-                imeAction = ImeAction.Next,
-                keyboardType = KeyboardType.Phone,
+            ReviewRow("Selected Institute", institute?.name ?: "No institute selected")
+            ReviewRow("Registered Doctor", doctor?.fullName ?: "No doctor registered")
+        }
+
+        if (!associationError.isNullOrBlank()) {
+            CertQInfoPanel(
+                title = "Association Issue",
+                body = associationError,
+                tone = InfoPanelTone.WARNING,
             )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
             Text(
-                text = "Optional Details",
+                text = "Department Assignment (Optional)",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            CertQFormTextField(
-                value = hfrId,
-                onValueChange = { hfrId = it },
-                label = "HFR ID (Optional)",
-                imeAction = ImeAction.Next,
+            Text(
+                text = "Solo practitioners and general clinics do not require a department. Departments listed below belong exclusively to ${institute?.name ?: "the selected institute"}.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = ext.mutedText,
             )
-            CertQFormTextField(
-                value = ceaNumber,
-                onValueChange = { ceaNumber = it },
-                label = "CEA Registration Number (Optional)",
-                imeAction = ImeAction.Next,
-            )
-            CertQFormTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = "Email (Optional)",
-                imeAction = ImeAction.Next,
-                keyboardType = KeyboardType.Email,
-            )
-            CertQFormTextField(
-                value = website,
-                onValueChange = { website = it },
-                label = "Website (Optional)",
-                imeAction = ImeAction.Done,
-                keyboardType = KeyboardType.Uri,
-            )
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(
+                    1.dp,
+                    if (selectedDepartmentId == null) MaterialTheme.colorScheme.primary else ext.subtleBorder,
+                ),
+                color = if (selectedDepartmentId == null) ext.selectedSurface else MaterialTheme.colorScheme.surface,
+                onClick = {
+                    selectedDepartmentId = null
+                    onClearError()
+                },
+            ) {
+                Row(
+                    modifier = Modifier.padding(CertQSpacing.cardPadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(
+                        selected = selectedDepartmentId == null,
+                        onClick = {
+                            selectedDepartmentId = null
+                            onClearError()
+                        },
+                    )
+                    Text(
+                        text = "No Department (General / Solo)",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (selectedDepartmentId == null) ext.onSelectedSurface else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(start = CertQSpacing.small),
+                    )
+                }
+            }
+
+            departments.forEach { dept ->
+                val isSelected = selectedDepartmentId == dept.id
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else ext.subtleBorder),
+                    color = if (isSelected) ext.selectedSurface else MaterialTheme.colorScheme.surface,
+                    onClick = {
+                        selectedDepartmentId = dept.id
+                        onClearError()
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(CertQSpacing.cardPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = {
+                                selectedDepartmentId = dept.id
+                                onClearError()
+                            },
+                        )
+                        Text(
+                            text = dept.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (isSelected) ext.onSelectedSurface else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(start = CertQSpacing.small),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (institute != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+                Text(
+                    text = "Add Department to ${institute.name} (Optional)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                CertQFormTextField(
+                    value = newDepartmentName,
+                    onValueChange = {
+                        newDepartmentName = it
+                        onClearError()
+                    },
+                    label = "New Department Name (e.g., General Medicine)",
+                    imeAction = ImeAction.Done,
+                )
+                CertQSecondaryButton(
+                    text = "Create Department",
+                    enabled = newDepartmentName.isNotBlank(),
+                    onClick = {
+                        onCreateDepartment(institute.id, newDepartmentName) { createdId ->
+                            selectedDepartmentId = createdId
+                            newDepartmentName = ""
+                        }
+                    },
+                )
+            }
         }
 
         CertQPrimaryButton(
-            text = "Save & Continue to Signature",
-            onClick = { onSaveAndContinue(name, address, contact, hfrId, ceaNumber, email, website) },
+            text = "Associate & Continue to Signature",
+            enabled = institute != null && doctor != null,
+            onClick = { onAssociateAndContinue(selectedDepartmentId) },
         )
     }
 }
@@ -575,7 +860,7 @@ fun SignatureConfigSetupScreen(
     val ext = CertQTheme.colors
 
     OnboardingScaffold(
-        stepIndex = 3,
+        stepIndex = 4,
         title = "Signature Configuration",
         subtitle = "Visual signature preference for v1.0",
         onBack = onBack,
@@ -665,7 +950,7 @@ fun NumberingConfigSetupScreen(
     )
 
     OnboardingScaffold(
-        stepIndex = 4,
+        stepIndex = 5,
         title = "Certificate Numbering",
         subtitle = "Institute-scoped sequence preferences",
         onBack = onBack,
@@ -721,7 +1006,7 @@ fun SecurityPreferencesSetupScreen(
     var backupAcknowledged by rememberSaveable { mutableStateOf(prefs.backupAcknowledged) }
 
     OnboardingScaffold(
-        stepIndex = 5,
+        stepIndex = 6,
         title = "Security & Backup",
         subtitle = "Preferences for upcoming lock & backup modules",
         onBack = onBack,
@@ -795,6 +1080,7 @@ private fun PreferenceStatusRow(
 @Composable
 fun SetupReviewScreen(
     state: SetupSummaryState,
+    reviewError: String?,
     onEditStep: (OnboardingStep) -> Unit,
     onBack: () -> Unit,
     onFinish: () -> Unit,
@@ -808,16 +1094,35 @@ fun SetupReviewScreen(
     )
 
     OnboardingScaffold(
-        stepIndex = 6,
+        stepIndex = 7,
         title = "Review & Finish",
         subtitle = "Verify your saved setup details",
         onBack = onBack,
     ) {
+        if (!reviewError.isNullOrBlank()) {
+            CertQInfoPanel(
+                title = "Setup Incomplete",
+                body = reviewError,
+                tone = InfoPanelTone.WARNING,
+            )
+        }
+
         ReviewSectionCard(
-            title = "Doctor Profile",
+            title = "Institute",
+            onEdit = { onEditStep(OnboardingStep.INSTITUTE_PROFILE) },
+        ) {
+            ReviewRow("Name", inst?.name.orEmpty())
+            ReviewRow("Address", inst?.address.orEmpty())
+            ReviewRow("Contact Number", inst?.contactNumber.orEmpty())
+            if (!inst?.hfrId.isNullOrBlank()) ReviewRow("HFR ID", inst?.hfrId.orEmpty())
+            if (!inst?.ceaNumber.isNullOrBlank()) ReviewRow("CEA Registration", inst?.ceaNumber.orEmpty())
+        }
+
+        ReviewSectionCard(
+            title = "Doctor",
             onEdit = { onEditStep(OnboardingStep.DOCTOR_PROFILE) },
         ) {
-            ReviewRow("Full Name", doc?.fullName.orEmpty())
+            ReviewRow("Registered Name", doc?.fullName.orEmpty())
             ReviewRow("Qualification", doc?.qualification.orEmpty())
             ReviewRow("Medical Council", doc?.medicalCouncil.orEmpty())
             ReviewRow("Registration Number", doc?.registrationNumber.orEmpty())
@@ -826,29 +1131,27 @@ fun SetupReviewScreen(
         }
 
         ReviewSectionCard(
-            title = "Institute Profile",
-            onEdit = { onEditStep(OnboardingStep.INSTITUTE_PROFILE) },
+            title = "Association",
+            onEdit = { onEditStep(OnboardingStep.DOCTOR_ASSOCIATION) },
         ) {
-            ReviewRow("Institute Name", inst?.name.orEmpty())
-            ReviewRow("Address", inst?.address.orEmpty())
-            ReviewRow("Contact Number", inst?.contactNumber.orEmpty())
-            if (!inst?.hfrId.isNullOrBlank()) ReviewRow("HFR ID", inst?.hfrId.orEmpty())
-            if (!inst?.ceaNumber.isNullOrBlank()) ReviewRow("CEA Registration", inst?.ceaNumber.orEmpty())
+            ReviewRow("Selected Institute", inst?.name.orEmpty())
+            ReviewRow(
+                "Department",
+                state.associatedDepartment?.name ?: "No department (General / Solo)",
+            )
+            ReviewRow(
+                "Status",
+                if (state.hasActiveAssociation) "Associated" else "Not yet associated",
+            )
         }
 
         ReviewSectionCard(
-            title = "Signature & Numbering",
+            title = "Configuration",
             onEdit = { onEditStep(OnboardingStep.SIGNATURE_CONFIG) },
         ) {
             ReviewRow("Signature Mode", state.prefs.signatureMode.label)
             ReviewRow("Example Number Format", "$exampleFormat (preview only)")
             ReviewRow("Annual Reset", if (num?.resetAnnually != false) "Enabled" else "Disabled")
-        }
-
-        ReviewSectionCard(
-            title = "Security Preferences",
-            onEdit = { onEditStep(OnboardingStep.SECURITY_PREFERENCES) },
-        ) {
             ReviewRow(
                 "Application Lock",
                 if (state.prefs.appLockPreferred) "Preferred (Not yet active)" else "Disabled",

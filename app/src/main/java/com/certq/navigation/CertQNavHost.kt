@@ -25,12 +25,17 @@ import com.certq.feature.main.HistoryScreen
 import com.certq.feature.main.HomeScreen
 import com.certq.feature.main.MoreScreen
 import com.certq.feature.main.NewCertificateScreen
-import com.certq.feature.main.PatientsScreen
+import com.certq.feature.patients.AddEditPatientScreen
+import com.certq.feature.patients.PatientDetailsScreen
+import com.certq.feature.patients.PatientHistoryScreen
+import com.certq.feature.patients.PatientListScreen
+import com.certq.feature.patients.PatientViewModel
 import com.certq.feature.doctors.AddEditDoctorScreen
 import com.certq.feature.doctors.DoctorAssociationScreen
 import com.certq.feature.doctors.DoctorDetailsScreen
 import com.certq.feature.doctors.DoctorListScreen
 import com.certq.feature.doctors.DoctorViewModel
+import com.certq.feature.onboarding.DoctorAssociationSetupScreen
 import com.certq.feature.onboarding.DoctorProfileSetupScreen
 import com.certq.feature.onboarding.InstituteProfileSetupScreen
 import com.certq.feature.onboarding.NumberingConfigSetupScreen
@@ -49,7 +54,13 @@ import com.certq.feature.organization.OrganizationViewModel
 fun resolveResumeSetupRoute(state: SetupSummaryState): String {
     val saved = state.prefs.currentStep
     return if (saved == OnboardingStep.COMPLETED || saved == OnboardingStep.WELCOME) {
-        OnboardingStep.DOCTOR_PROFILE.route
+        when {
+            state.primaryInstitute != null && state.primaryDoctor != null && !state.hasActiveAssociation ->
+                OnboardingStep.DOCTOR_ASSOCIATION.route
+            state.primaryInstitute != null && state.primaryDoctor == null ->
+                OnboardingStep.DOCTOR_PROFILE.route
+            else -> OnboardingStep.INSTITUTE_PROFILE.route
+        }
     } else {
         saved.route
     }
@@ -60,12 +71,15 @@ fun CertQNavHost(
     viewModel: OnboardingViewModel = hiltViewModel(),
     orgViewModel: OrganizationViewModel = hiltViewModel(),
     doctorViewModel: DoctorViewModel = hiltViewModel(),
+    patientViewModel: PatientViewModel = hiltViewModel(),
 ) {
     val setupState by viewModel.setupState.collectAsStateWithLifecycle()
     val activeInstituteState by orgViewModel.activeInstituteState.collectAsStateWithLifecycle()
     val activeDoctorState by doctorViewModel.activeDoctorState.collectAsStateWithLifecycle()
     val doctorErrors by viewModel.doctorErrors.collectAsStateWithLifecycle()
     val instituteErrors by viewModel.instituteErrors.collectAsStateWithLifecycle()
+    val associationError by viewModel.associationError.collectAsStateWithLifecycle()
+    val reviewError by viewModel.reviewError.collectAsStateWithLifecycle()
 
     val state = setupState
     if (state == null) {
@@ -115,8 +129,8 @@ fun CertQNavHost(
             composable(OnboardingStep.WELCOME.route) {
                 WelcomeScreen(
                     onGetStarted = {
-                        viewModel.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
-                        navController.navigate(OnboardingStep.DOCTOR_PROFILE.route)
+                        viewModel.setCurrentStep(OnboardingStep.INSTITUTE_PROFILE)
+                        navController.navigate(OnboardingStep.INSTITUTE_PROFILE.route)
                     },
                     onExploreFirst = {
                         viewModel.exploreAppFirst {
@@ -128,63 +142,25 @@ fun CertQNavHost(
                 )
             }
 
-            composable(OnboardingStep.DOCTOR_PROFILE.route) {
-                DoctorProfileSetupScreen(
-                    doctor = state.primaryDoctor,
-                    errors = doctorErrors,
-                    onResetErrors = { viewModel.resetDoctorErrors() },
-                    onClearFieldError = { fullName, qualification, council, regNo ->
-                        viewModel.clearDoctorFieldError(
-                            clearFullName = fullName,
-                            clearQualification = qualification,
-                            clearCouncil = council,
-                            clearRegNo = regNo,
-                        )
-                    },
-                    onDraftPersist = { fullName, qualification, specialization, council, regNo, hprId, contact ->
-                        viewModel.persistDoctorDraft(
-                            fullName = fullName,
-                            qualification = qualification,
-                            specialization = specialization,
-                            medicalCouncil = council,
-                            registrationNumber = regNo,
-                            hprId = hprId,
-                            contact = contact,
-                        )
-                    },
-                    onBack = {
-                        viewModel.setCurrentStep(OnboardingStep.WELCOME)
-                        if (!navController.popBackStack()) {
-                            navController.navigate(OnboardingStep.WELCOME.route)
-                        }
-                    },
-                    onSaveAndContinue = { fullName, qualification, specialization, council, regNo, hprId, contact ->
-                        viewModel.saveDoctorAndContinue(
-                            fullName = fullName,
-                            qualification = qualification,
-                            specialization = specialization,
-                            medicalCouncil = council,
-                            registrationNumber = regNo,
-                            hprId = hprId,
-                            contact = contact,
-                        ) {
-                            navController.navigate(OnboardingStep.INSTITUTE_PROFILE.route)
-                        }
-                    },
-                )
-            }
-
             composable(OnboardingStep.INSTITUTE_PROFILE.route) {
                 InstituteProfileSetupScreen(
                     institute = state.primaryInstitute,
+                    availableInstitutes = state.availableInstitutes,
                     errors = instituteErrors,
                     onResetErrors = { viewModel.resetInstituteErrors() },
-                    onClearFieldError = { name, address, contact ->
+                    onClearFieldError = { name, address, contact, email, website ->
                         viewModel.clearInstituteFieldError(
                             clearName = name,
                             clearAddress = address,
                             clearContact = contact,
+                            clearEmail = email,
+                            clearWebsite = website,
                         )
+                    },
+                    onSelectExistingInstitute = { instituteId ->
+                        viewModel.selectExistingInstituteAndContinue(instituteId) {
+                            navController.navigate(OnboardingStep.DOCTOR_PROFILE.route)
+                        }
                     },
                     onDraftPersist = { name, address, contact, hfrId, cea, email, website ->
                         viewModel.persistInstituteDraft(
@@ -198,9 +174,9 @@ fun CertQNavHost(
                         )
                     },
                     onBack = {
-                        viewModel.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
+                        viewModel.setCurrentStep(OnboardingStep.WELCOME)
                         if (!navController.popBackStack()) {
-                            navController.navigate(OnboardingStep.DOCTOR_PROFILE.route)
+                            navController.navigate(OnboardingStep.WELCOME.route)
                         }
                     },
                     onSaveAndContinue = { name, address, contact, hfrId, cea, email, website ->
@@ -213,6 +189,85 @@ fun CertQNavHost(
                             email = email,
                             website = website,
                         ) {
+                            navController.navigate(OnboardingStep.DOCTOR_PROFILE.route)
+                        }
+                    },
+                )
+            }
+
+            composable(OnboardingStep.DOCTOR_PROFILE.route) {
+                DoctorProfileSetupScreen(
+                    doctor = state.primaryDoctor,
+                    instituteName = state.primaryInstitute?.name,
+                    errors = doctorErrors,
+                    onResetErrors = { viewModel.resetDoctorErrors() },
+                    onClearFieldError = { fullName, qualification, council, regNo, email ->
+                        viewModel.clearDoctorFieldError(
+                            clearFullName = fullName,
+                            clearQualification = qualification,
+                            clearCouncil = council,
+                            clearRegNo = regNo,
+                            clearEmail = email,
+                        )
+                    },
+                    onDraftPersist = { fullName, qualification, specialization, councilId, council, regNo, regDate, hprId, contact, email ->
+                        viewModel.persistDoctorDraft(
+                            fullName = fullName,
+                            qualification = qualification,
+                            specialization = specialization,
+                            medicalCouncilId = councilId,
+                            medicalCouncil = council,
+                            registrationNumber = regNo,
+                            registrationDate = regDate,
+                            hprId = hprId,
+                            contact = contact,
+                            email = email,
+                        )
+                    },
+                    onBack = {
+                        viewModel.setCurrentStep(OnboardingStep.INSTITUTE_PROFILE)
+                        if (!navController.popBackStack()) {
+                            navController.navigate(OnboardingStep.INSTITUTE_PROFILE.route)
+                        }
+                    },
+                    onSaveAndContinue = { fullName, qualification, specialization, councilId, council, regNo, regDate, hprId, contact, email ->
+                        viewModel.saveDoctorAndContinue(
+                            fullName = fullName,
+                            qualification = qualification,
+                            specialization = specialization,
+                            medicalCouncilId = councilId,
+                            medicalCouncil = council,
+                            registrationNumber = regNo,
+                            registrationDate = regDate,
+                            hprId = hprId,
+                            contact = contact,
+                            email = email,
+                        ) {
+                            navController.navigate(OnboardingStep.DOCTOR_ASSOCIATION.route)
+                        }
+                    },
+                )
+            }
+
+            composable(OnboardingStep.DOCTOR_ASSOCIATION.route) {
+                DoctorAssociationSetupScreen(
+                    institute = state.primaryInstitute,
+                    doctor = state.primaryDoctor,
+                    departments = state.selectedInstituteDepartments,
+                    currentDepartmentId = state.activeAssociation?.departmentId,
+                    associationError = associationError,
+                    onClearError = { viewModel.clearAssociationError() },
+                    onCreateDepartment = { instId, deptName, onCreated ->
+                        viewModel.createDepartmentForAssociation(instId, deptName, onCreated)
+                    },
+                    onBack = {
+                        viewModel.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
+                        if (!navController.popBackStack()) {
+                            navController.navigate(OnboardingStep.DOCTOR_PROFILE.route)
+                        }
+                    },
+                    onAssociateAndContinue = { departmentId ->
+                        viewModel.associateDoctorAndContinue(departmentId) {
                             navController.navigate(OnboardingStep.SIGNATURE_CONFIG.route)
                         }
                     },
@@ -223,9 +278,9 @@ fun CertQNavHost(
                 SignatureConfigSetupScreen(
                     prefs = state.prefs,
                     onBack = {
-                        viewModel.setCurrentStep(OnboardingStep.INSTITUTE_PROFILE)
+                        viewModel.setCurrentStep(OnboardingStep.DOCTOR_ASSOCIATION)
                         if (!navController.popBackStack()) {
-                            navController.navigate(OnboardingStep.INSTITUTE_PROFILE.route)
+                            navController.navigate(OnboardingStep.DOCTOR_ASSOCIATION.route)
                         }
                     },
                     onContinue = { mode ->
@@ -273,11 +328,14 @@ fun CertQNavHost(
             composable(OnboardingStep.REVIEW.route) {
                 SetupReviewScreen(
                     state = state,
+                    reviewError = reviewError,
                     onEditStep = { targetStep ->
+                        viewModel.clearReviewError()
                         viewModel.setCurrentStep(targetStep)
                         navController.navigate(targetStep.route)
                     },
                     onBack = {
+                        viewModel.clearReviewError()
                         viewModel.setCurrentStep(OnboardingStep.SECURITY_PREFERENCES)
                         if (!navController.popBackStack()) {
                             navController.navigate(OnboardingStep.SECURITY_PREFERENCES.route)
@@ -311,7 +369,12 @@ fun CertQNavHost(
             }
 
             composable(TopLevelDestination.PATIENTS.route) {
-                PatientsScreen(contentPadding = innerPadding)
+                PatientListScreen(
+                    viewModel = patientViewModel,
+                    onAddPatient = { navController.navigate("patients/edit") },
+                    onOpenDetails = { patientId -> navController.navigate("patients/details/$patientId") },
+                    contentPadding = innerPadding,
+                )
             }
 
             composable(TopLevelDestination.NEW_CERTIFICATE.route) {
@@ -458,6 +521,49 @@ fun CertQNavHost(
                     instituteId = instId,
                     departmentId = rawDeptId.takeIf { it > 0L },
                     viewModel = orgViewModel,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(
+                route = "patients/edit?patientId={patientId}",
+                arguments = listOf(navArgument("patientId") { type = NavType.LongType; defaultValue = -1L }),
+            ) { entry ->
+                val rawId = entry.arguments?.getLong("patientId") ?: -1L
+                AddEditPatientScreen(
+                    patientId = rawId.takeIf { it > 0L },
+                    viewModel = patientViewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenExistingPatient = { existingId ->
+                        navController.navigate("patients/details/$existingId") {
+                            popUpTo("patients/edit?patientId={patientId}") { inclusive = true }
+                        }
+                    },
+                )
+            }
+
+            composable(
+                route = "patients/details/{patientId}",
+                arguments = listOf(navArgument("patientId") { type = NavType.LongType }),
+            ) { entry ->
+                val patientId = entry.arguments?.getLong("patientId") ?: return@composable
+                PatientDetailsScreen(
+                    patientId = patientId,
+                    viewModel = patientViewModel,
+                    onBack = { navController.popBackStack() },
+                    onEditPatient = { id -> navController.navigate("patients/edit?patientId=$id") },
+                    onViewHistory = { id -> navController.navigate("patients/history/$id") },
+                )
+            }
+
+            composable(
+                route = "patients/history/{patientId}",
+                arguments = listOf(navArgument("patientId") { type = NavType.LongType }),
+            ) { entry ->
+                val patientId = entry.arguments?.getLong("patientId") ?: return@composable
+                PatientHistoryScreen(
+                    patientId = patientId,
+                    viewModel = patientViewModel,
                     onBack = { navController.popBackStack() },
                 )
             }

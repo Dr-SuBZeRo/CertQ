@@ -212,7 +212,7 @@ class CertificateIssuanceRepository @Inject constructor(
             val departmentSnap = department?.let { DepartmentSnapshot.fromEntity(it) }
 
             val renderedWording = customWording?.trim()?.takeIf { it.isNotEmpty() }
-                ?: CertificateWordingRenderer.render(payload, patientSnap, instituteSnap)
+                ?: CertificateWordingRenderer.render(payload, patientSnap, instituteSnap, doctorSnap)
 
             val issueYear = Instant.ofEpochMilli(nowMillis)
                 .atZone(ZoneId.systemDefault())
@@ -501,7 +501,7 @@ class CertificateIssuanceRepository @Inject constructor(
         val wording = entity.wordingText?.takeIf { it.isNotBlank() } ?: run {
             val payload = CertificatePayloadCodec.deserialize(type, entity.payloadJson)
                 .getOrElse { defaultPayloadFor(type) }
-            CertificateWordingRenderer.render(payload, patient, institute)
+            CertificateWordingRenderer.render(payload, patient, institute, doctor)
         }
         return IssuedCertificateDetail(
             entity = entity,

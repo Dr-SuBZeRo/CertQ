@@ -1,5 +1,6 @@
 package com.certq.core.domain.model
 
+import com.certq.core.domain.validation.ParsedDobOrAge
 import com.certq.core.domain.validation.PatientDobAgeHelper
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -12,73 +13,86 @@ object CertificateWordingRenderer {
         payload: CertificatePayload,
         patient: PatientSnapshot,
         institute: InstituteSnapshot,
+        doctor: DoctorSnapshot? = null,
     ): String {
-        val patientIdentity = buildString {
-            append("${patient.title} ${patient.fullName}".trim())
-            append(" (${PatientDobAgeHelper.formatDisplay(patient.dobOrAge)})")
-            append(", bearing identification marks (1) ${patient.identificationMark1}")
-            append(" and (2) ${patient.identificationMark2}")
-        }
+        val practitionerIntro = buildPractitionerIntro(doctor, institute)
+        val patientDesc = buildPatientDescriptor(patient)
 
-        val lines = mutableListOf<String>()
+        val paragraphs = mutableListOf<String>()
         when (payload) {
             is MedicalLeavePayload -> {
-                lines += "This is to certify that $patientIdentity, was clinically examined on ${formatDate(payload.examinationDate)}."
-                lines += "Clinical Findings / Medical Reason: ${payload.clinicalFindings.trim()}"
+                val condition = payload.clinicalFindings.trim().trimEnd('.')
                 val days = payload.calculatedRestDays()
-                val daysSuffix = if (days != null) " ($days day(s), inclusive)" else ""
-                lines += "Based on the clinical examination, medical rest / leave of absence is recommended from ${formatDate(payload.restStartDate)} to ${formatDate(payload.restEndDate)}$daysSuffix."
+                val durationPhrase = if (days != null) "$days day(s)" else "the specified period"
+                paragraphs += "$practitionerIntro, after careful personal examination of the case, hereby certify that " +
+                    "$patientDesc, identified by the identification marks mentioned below, was examined by me on " +
+                    "${formatDate(payload.examinationDate)} ($condition). I consider that a period of absence from duty of " +
+                    "$durationPhrase, with effect from ${formatDate(payload.restStartDate)} until ${formatDate(payload.restEndDate)}, " +
+                    "is necessary for the restoration of the patient's health."
                 if (payload.additionalRemarks.isNotBlank()) {
-                    lines += "Additional Remarks: ${payload.additionalRemarks.trim()}"
+                    paragraphs += "Additional Remarks: ${payload.additionalRemarks.trim()}"
                 }
             }
             is MedicalFitnessPayload -> {
-                lines += "This is to certify that $patientIdentity, was clinically examined on ${formatDate(payload.examinationDate)} for ${payload.examinationPurpose.trim()}."
-                lines += "Clinical Assessment: ${payload.fitnessAssessment.trim()}"
-                lines += "Fitness Decision: ${payload.fitnessDecision.label}"
+                paragraphs += "$practitionerIntro, after careful personal examination of the case, hereby certify that " +
+                    "$patientDesc, identified by the identification marks mentioned below, was examined by me on " +
+                    "${formatDate(payload.examinationDate)} for ${payload.examinationPurpose.trim().trimEnd('.')}."
+                paragraphs += "Based on my clinical assessment (${payload.fitnessAssessment.trim().trimEnd('.')}), " +
+                    "the patient is certified as: ${payload.fitnessDecision.label}."
                 if (payload.remarksOrRestrictions.isNotBlank()) {
-                    lines += "Remarks / Restrictions: ${payload.remarksOrRestrictions.trim()}"
+                    paragraphs += "Remarks / Restrictions: ${payload.remarksOrRestrictions.trim()}"
                 }
             }
             is JobJoiningFitnessPayload -> {
-                lines += "This is to certify that $patientIdentity, was clinically examined on ${formatDate(payload.examinationDate)} in connection with joining ${payload.employerName.trim()} as ${payload.designation.trim()}."
-                lines += "Occupational Fitness Assessment: ${payload.fitnessAssessment.trim()}"
-                lines += "Fitness Decision: ${payload.fitnessDecision.label}"
+                paragraphs += "$practitionerIntro, after careful personal examination of the case, hereby certify that " +
+                    "$patientDesc, identified by the identification marks mentioned below, was examined by me on " +
+                    "${formatDate(payload.examinationDate)} in connection with joining ${payload.employerName.trim()} " +
+                    "as ${payload.designation.trim()}."
+                paragraphs += "Based on my occupational fitness assessment (${payload.fitnessAssessment.trim().trimEnd('.')}), " +
+                    "the candidate is certified as: ${payload.fitnessDecision.label}."
                 if (payload.remarksOrRestrictions.isNotBlank()) {
-                    lines += "Restrictions / Remarks: ${payload.remarksOrRestrictions.trim()}"
+                    paragraphs += "Restrictions / Remarks: ${payload.remarksOrRestrictions.trim()}"
                 }
             }
             is MedicalLeaveExtensionPayload -> {
-                lines += "In continuation of Medical Leave Certificate reference ${payload.originalCertificateReference.trim()} (original leave period: ${formatDate(payload.originalLeaveStartDate)} to ${formatDate(payload.originalLeaveEndDate)}), $patientIdentity, was re-examined on ${formatDate(payload.extensionExaminationDate)}."
-                lines += "Clinical Reason for Extension: ${payload.extensionReason.trim()}"
                 val days = payload.calculatedExtendedDays()
-                val daysSuffix = if (days != null) " ($days day(s), inclusive)" else ""
-                lines += "Extended medical rest / leave is recommended from ${formatDate(payload.extendedLeaveStartDate)} to ${formatDate(payload.extendedLeaveEndDate)}$daysSuffix."
+                val durationPhrase = if (days != null) "$days day(s)" else "the specified period"
+                paragraphs += "In continuation of Medical Leave Certificate reference ${payload.originalCertificateReference.trim()} " +
+                    "(original leave period: ${formatDate(payload.originalLeaveStartDate)} to ${formatDate(payload.originalLeaveEndDate)}), " +
+                    "$practitionerIntro, hereby certify that $patientDesc, identified by the identification marks mentioned below, " +
+                    "was re-examined by me on ${formatDate(payload.extensionExaminationDate)} " +
+                    "(${payload.extensionReason.trim().trimEnd('.')})."
+                paragraphs += "I consider that an extended period of absence from duty of $durationPhrase, " +
+                    "with effect from ${formatDate(payload.extendedLeaveStartDate)} until ${formatDate(payload.extendedLeaveEndDate)}, " +
+                    "is necessary for the restoration of the patient's health."
                 if (payload.additionalRemarks.isNotBlank()) {
-                    lines += "Additional Remarks: ${payload.additionalRemarks.trim()}"
+                    paragraphs += "Additional Remarks: ${payload.additionalRemarks.trim()}"
                 }
             }
             is GeneralMedicalPayload -> {
-                lines += "This is to certify that $patientIdentity, was clinically examined on ${formatDate(payload.examinationDate)} for ${payload.certificatePurpose.trim()}."
-                lines += "Clinical Findings / Medical Information: ${payload.clinicalFindings.trim()}"
+                paragraphs += "$practitionerIntro, after careful personal examination of the case, hereby certify that " +
+                    "$patientDesc, identified by the identification marks mentioned below, was examined by me on " +
+                    "${formatDate(payload.examinationDate)} for ${payload.certificatePurpose.trim().trimEnd('.')}."
+                paragraphs += "Clinical Findings / Medical Information: ${payload.clinicalFindings.trim()}"
                 if (payload.doctorRemarks.isNotBlank()) {
-                    lines += "Doctor's Remarks: ${payload.doctorRemarks.trim()}"
+                    paragraphs += "Doctor's Remarks: ${payload.doctorRemarks.trim()}"
                 }
                 if (payload.additionalInfo.isNotBlank()) {
-                    lines += "Additional Information: ${payload.additionalInfo.trim()}"
+                    paragraphs += "Additional Information: ${payload.additionalInfo.trim()}"
                 }
             }
             is HospitalAdmissionPayload -> {
-                lines += "This is to certify that $patientIdentity, was admitted to ${institute.name} on ${formatDate(payload.admissionDate)}."
-                lines += "Admission Purpose / Reason: ${payload.admissionPurpose.trim()}"
+                paragraphs += "$practitionerIntro, hereby certify that $patientDesc, identified by the identification marks " +
+                    "mentioned below, was admitted to ${institute.name} on ${formatDate(payload.admissionDate)} " +
+                    "for ${payload.admissionPurpose.trim().trimEnd('.')}."
                 if (payload.hospitalDetails.isNotBlank()) {
-                    lines += "Hospital / Ward Details: ${payload.hospitalDetails.trim()}"
+                    paragraphs += "Hospital / Ward Details: ${payload.hospitalDetails.trim()}"
                 }
                 if (payload.dischargeDate.isNotBlank()) {
-                    lines += "Discharge Date: ${formatDate(payload.dischargeDate)}"
+                    paragraphs += "Discharge Date: ${formatDate(payload.dischargeDate)}"
                 }
                 if (payload.additionalRemarks.isNotBlank()) {
-                    lines += "Additional Remarks: ${payload.additionalRemarks.trim()}"
+                    paragraphs += "Additional Remarks: ${payload.additionalRemarks.trim()}"
                 }
             }
             is MedicalAttendancePayload -> {
@@ -91,12 +105,14 @@ object CertificateWordingRenderer {
                 }
                 val days = payload.calculatedAttendanceDays()
                 val spanSuffix = if (days != null) " ($days day(s))" else ""
-                lines += "This is to certify that $patientIdentity, attended ${institute.name} $rangeText$spanSuffix for ${payload.attendancePurpose.trim()}."
+                paragraphs += "$practitionerIntro, hereby certify that $patientDesc, identified by the identification marks " +
+                    "mentioned below, attended ${institute.name} $rangeText$spanSuffix for " +
+                    "${payload.attendancePurpose.trim().trimEnd('.')}."
                 if (payload.attendanceDetails.isNotBlank()) {
-                    lines += "Attendance Details: ${payload.attendanceDetails.trim()}"
+                    paragraphs += "Attendance Details: ${payload.attendanceDetails.trim()}"
                 }
                 if (payload.additionalRemarks.isNotBlank()) {
-                    lines += "Additional Remarks: ${payload.additionalRemarks.trim()}"
+                    paragraphs += "Additional Remarks: ${payload.additionalRemarks.trim()}"
                 }
             }
             is TravelFitnessPayload -> {
@@ -107,33 +123,71 @@ object CertificateWordingRenderer {
                 } else {
                     "on ${formatDate(payload.travelStartDate)}"
                 }
-                lines += "This is to certify that $patientIdentity, was clinically examined on ${formatDate(payload.examinationDate)} regarding intended travel $travelRange."
-                if (payload.travelMode.isNotBlank()) {
-                    lines += "Intended Mode of Travel: ${payload.travelMode.trim()}"
-                }
-                lines += "Clinical Travel Assessment: ${payload.fitnessAssessment.trim()}"
+                val modePart = if (payload.travelMode.isNotBlank()) " by ${payload.travelMode.trim()}" else ""
+                paragraphs += "$practitionerIntro, after careful personal examination of the case, hereby certify that " +
+                    "$patientDesc, identified by the identification marks mentioned below, was examined by me on " +
+                    "${formatDate(payload.examinationDate)} regarding intended travel $travelRange$modePart."
+                paragraphs += "Travel Fitness Assessment: ${payload.fitnessAssessment.trim()}"
                 if (payload.travelRestrictions.isNotBlank()) {
-                    lines += "Travel Restrictions / Precautions: ${payload.travelRestrictions.trim()}"
+                    paragraphs += "Travel Restrictions / Precautions: ${payload.travelRestrictions.trim()}"
                 }
                 if (payload.additionalRemarks.isNotBlank()) {
-                    lines += "Additional Remarks: ${payload.additionalRemarks.trim()}"
+                    paragraphs += "Additional Remarks: ${payload.additionalRemarks.trim()}"
                 }
             }
             is SchoolCollegeMedicalPayload -> {
-                val classSuffix = if (payload.classOrCourse.isNotBlank()) ", ${payload.classOrCourse.trim()}" else ""
-                lines += "This is to certify that $patientIdentity, of ${payload.institutionName.trim()}$classSuffix, was clinically examined on ${formatDate(payload.examinationDate)}."
-                lines += "Medical Assessment: ${payload.medicalAssessment.trim()}"
+                val classPart = if (payload.classOrCourse.isNotBlank()) ", ${payload.classOrCourse.trim()}" else ""
+                paragraphs += "$practitionerIntro, after careful personal examination of the case, hereby certify that " +
+                    "$patientDesc, of ${payload.institutionName.trim()}$classPart, identified by the identification marks " +
+                    "mentioned below, was examined by me on ${formatDate(payload.examinationDate)}."
+                paragraphs += "Medical Assessment: ${payload.medicalAssessment.trim()}"
                 if (payload.absenceStartDate.isNotBlank() && payload.absenceEndDate.isNotBlank()) {
                     val days = payload.calculatedAbsenceDays()
                     val daysSuffix = if (days != null) " ($days day(s), inclusive)" else ""
-                    lines += "Absence / Leave Period: ${formatDate(payload.absenceStartDate)} to ${formatDate(payload.absenceEndDate)}$daysSuffix."
+                    paragraphs += "Absence / Leave Period: ${formatDate(payload.absenceStartDate)} to " +
+                        "${formatDate(payload.absenceEndDate)}$daysSuffix."
                 }
                 if (payload.additionalRemarks.isNotBlank()) {
-                    lines += "Additional Remarks: ${payload.additionalRemarks.trim()}"
+                    paragraphs += "Additional Remarks: ${payload.additionalRemarks.trim()}"
                 }
             }
         }
-        return lines.joinToString("\n\n")
+        return paragraphs.joinToString("\n\n")
+    }
+
+    private fun buildPractitionerIntro(doctor: DoctorSnapshot?, institute: InstituteSnapshot): String {
+        if (doctor == null) {
+            return "I, the undersigned Registered Medical Practitioner, ${institute.name}"
+        }
+        val parts = buildList {
+            add(doctor.fullName.trim())
+            if (doctor.qualification.isNotBlank()) add(doctor.qualification.trim())
+            if (!doctor.specialization.isNullOrBlank()) add(doctor.specialization.trim())
+            add(institute.name.trim())
+        }
+        return "I, ${parts.joinToString(", ")}"
+    }
+
+    private fun buildPatientDescriptor(patient: PatientSnapshot): String {
+        val name = "${patient.title} ${patient.fullName}".trim()
+        val ageOrDob = when (val parsed = PatientDobAgeHelper.parse(patient.dobOrAge)) {
+            is ParsedDobOrAge.DateOfBirth -> {
+                val age = PatientDobAgeHelper.calculateAgeYears(parsed.date)
+                if (age != null) "$age yrs" else "DOB ${parsed.date.format(displayDateFmt)}"
+            }
+            is ParsedDobOrAge.AgeAtRegistration -> "${parsed.years} yrs"
+            is ParsedDobOrAge.RawLegacy -> parsed.value
+            null -> ""
+        }
+        val demoParts = listOfNotNull(
+            patient.gender?.trim()?.takeIf { it.isNotEmpty() },
+            ageOrDob.takeIf { it.isNotEmpty() },
+        )
+        return if (demoParts.isNotEmpty()) {
+            "$name (${demoParts.joinToString(" / ")})"
+        } else {
+            name
+        }
     }
 
     fun formatDate(iso: String): String {

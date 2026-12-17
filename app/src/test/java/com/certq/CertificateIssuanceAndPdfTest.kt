@@ -396,8 +396,13 @@ class CertificateIssuanceAndPdfTest {
             ).getOrThrow()
             assertFalse(issued.wordingText.contains("{{"))
             assertFalse(issued.wordingText.contains("Additional Remarks:"))
+            assertFalse(issued.wordingText.contains("suffering from"))
+            assertTrue(issued.wordingText.contains("Dr. Asha Rao"))
             val pdfFile = File(issued.entity.pdfPath!!)
             assertTrue(pdfFile.exists() && pdfFile.length() > 0L)
+            val pdfText = pdfFile.readText()
+            assertTrue(pdfText.contains("%Page 1: 595x842"))
+            assertFalse("Normal ${payload.type} should fit on 1 A4 page", pdfText.contains("%Page 2:"))
         }
     }
 }

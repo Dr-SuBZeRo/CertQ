@@ -91,6 +91,8 @@ import com.certq.core.domain.model.CertificateDraftStatus
 import com.certq.core.domain.model.CertificatePayload
 import com.certq.core.domain.model.CertificateType
 import com.certq.core.domain.model.CertificateWordingRenderer
+import com.certq.core.domain.model.DepartmentSnapshot
+import com.certq.core.domain.model.DoctorSnapshot
 import com.certq.core.domain.model.FitnessDecision
 import com.certq.core.domain.model.GeneralMedicalPayload
 import com.certq.core.domain.model.HospitalAdmissionPayload
@@ -1277,6 +1279,7 @@ fun CertificateDraftReviewScreen(
                     payload = data.payload,
                     patient = PatientSnapshot.fromEntity(data.patient),
                     institute = InstituteSnapshot.fromEntity(data.institute),
+                    doctor = data.doctor?.let { DoctorSnapshot.fromEntity(it) },
                 )
                 wordingInitialized = true
             }

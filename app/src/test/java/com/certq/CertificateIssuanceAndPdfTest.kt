@@ -380,7 +380,12 @@ class CertificateIssuanceAndPdfTest {
             HospitalAdmissionPayload("2026-12-15", "Observation", "", "", ""),
             MedicalAttendancePayload("2026-12-17", "", "OPD consultation", "", ""),
             TravelFitnessPayload("2026-12-17", "2026-12-20", "", "Air", "Fit for air travel", "", ""),
-            SchoolCollegeMedicalPayload("National School", "", "2026-12-17", "", "", "Recovered from illness", ""),
+            SchoolCollegeMedicalPayload(
+                institutionName = "National School",
+                examinationDate = "2026-12-17",
+                medicalAssessment = "Recovered from illness",
+                schoolPurpose = com.certq.core.domain.model.SchoolMedicalPurpose.FITNESS_TO_RESUME,
+            ),
         )
         assertEquals(9, payloads.size)
 
@@ -397,10 +402,11 @@ class CertificateIssuanceAndPdfTest {
             assertFalse(issued.wordingText.contains("{{"))
             assertFalse(issued.wordingText.contains("Additional Remarks:"))
             assertFalse(issued.wordingText.contains("suffering from"))
-            assertTrue(issued.wordingText.contains("Dr. Asha Rao"))
+            assertTrue(issued.wordingText.startsWith("This is to certify that"))
             val pdfFile = File(issued.entity.pdfPath!!)
             assertTrue(pdfFile.exists() && pdfFile.length() > 0L)
             val pdfText = pdfFile.readText()
+            assertEquals("Dr. Asha Rao", issued.doctor.fullName)
             assertTrue(pdfText.contains("%Page 1: 595x842"))
             assertFalse("Normal ${payload.type} should fit on 1 A4 page", pdfText.contains("%Page 2:"))
         }

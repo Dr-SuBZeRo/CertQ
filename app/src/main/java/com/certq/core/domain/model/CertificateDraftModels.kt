@@ -1,5 +1,6 @@
 package com.certq.core.domain.model
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -36,8 +37,78 @@ enum class FitnessDecision(val label: String) {
     }
 }
 
+enum class PronounChoice(
+    val label: String,
+    val subject: String,
+    val objectForm: String,
+    val possessive: String,
+) {
+    NEUTRAL("Neutral (the patient)", "the patient", "the patient", "the patient's"),
+    HE_HIM("He / Him / His", "he", "him", "his"),
+    SHE_HER("She / Her / Hers", "she", "her", "her"),
+    THEY_THEM("They / Them / Their", "they", "them", "their"),
+    ;
+
+    fun subjectCapitalized(): String = subject.replaceFirstChar { it.uppercaseChar() }
+
+    companion object {
+        fun fromStored(raw: String?): PronounChoice =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: NEUTRAL
+    }
+}
+
+enum class MedicalLeaveBasis(val label: String) {
+    EXAMINATION_ON_DATE("Clinical examination on date"),
+    UNDER_TREATMENT_SINCE("Under medical care since"),
+    ;
+
+    companion object {
+        fun fromStored(raw: String?): MedicalLeaveBasis =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: EXAMINATION_ON_DATE
+    }
+}
+
+enum class HospitalAdmissionStatus(val label: String) {
+    CURRENTLY_ADMITTED("Currently Admitted"),
+    DISCHARGED("Discharged"),
+    ;
+
+    companion object {
+        fun fromStored(raw: String?): HospitalAdmissionStatus? =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+    }
+}
+
+enum class TravelDecision(val label: String) {
+    FIT_TO_TRAVEL("Fit to Travel"),
+    FIT_WITH_PRECAUTIONS("Fit to Travel with Precautions"),
+    NOT_FIT_TO_TRAVEL("Not Fit to Travel"),
+    ;
+
+    companion object {
+        fun fromStored(raw: String?): TravelDecision =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FIT_TO_TRAVEL
+    }
+}
+
+enum class SchoolMedicalPurpose(val label: String) {
+    MEDICAL_LEAVE("Medical Leave"),
+    FITNESS_TO_RESUME("Fitness to Resume Classes"),
+    SPORTS_OR_ACTIVITY("Sports / Physical Activity Fitness"),
+    EXAM_EXEMPTION("Examination Exemption"),
+    ;
+
+    companion object {
+        fun fromStored(raw: String?): SchoolMedicalPurpose =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: MEDICAL_LEAVE
+    }
+}
+
 sealed interface CertificatePayload {
     val type: CertificateType
+    val includeDiagnosis: Boolean
+    val addressee: String
+    val pronounChoice: PronounChoice
 }
 
 data class MedicalLeavePayload(
@@ -46,6 +117,11 @@ data class MedicalLeavePayload(
     val restStartDate: String = "",
     val restEndDate: String = "",
     val additionalRemarks: String = "",
+    val basis: MedicalLeaveBasis = MedicalLeaveBasis.EXAMINATION_ON_DATE,
+    val treatmentStartDate: String = "",
+    override val includeDiagnosis: Boolean = false,
+    override val addressee: String = "",
+    override val pronounChoice: PronounChoice = PronounChoice.NEUTRAL,
 ) : CertificatePayload {
     override val type: CertificateType get() = CertificateType.MEDICAL_LEAVE
 
@@ -58,6 +134,13 @@ data class MedicalFitnessPayload(
     val fitnessAssessment: String = "",
     val fitnessDecision: FitnessDecision = FitnessDecision.UNSELECTED,
     val remarksOrRestrictions: String = "",
+    val recoveredFrom: String = "",
+    val reviewDate: String = "",
+    val validUntil: String = "",
+    val noInfectiousSigns: Boolean = false,
+    override val includeDiagnosis: Boolean = false,
+    override val addressee: String = "",
+    override val pronounChoice: PronounChoice = PronounChoice.NEUTRAL,
 ) : CertificatePayload {
     override val type: CertificateType get() = CertificateType.MEDICAL_FITNESS
 }
@@ -69,6 +152,12 @@ data class JobJoiningFitnessPayload(
     val fitnessAssessment: String = "",
     val fitnessDecision: FitnessDecision = FitnessDecision.UNSELECTED,
     val remarksOrRestrictions: String = "",
+    val jobNature: String = "",
+    val basicExamination: String = "",
+    val doctorOpinion: String = "",
+    override val includeDiagnosis: Boolean = false,
+    override val addressee: String = "",
+    override val pronounChoice: PronounChoice = PronounChoice.NEUTRAL,
 ) : CertificatePayload {
     override val type: CertificateType get() = CertificateType.JOB_JOINING_FITNESS
 }
@@ -83,6 +172,9 @@ data class MedicalLeaveExtensionPayload(
     val extendedLeaveEndDate: String = "",
     val extensionReason: String = "",
     val additionalRemarks: String = "",
+    override val includeDiagnosis: Boolean = false,
+    override val addressee: String = "",
+    override val pronounChoice: PronounChoice = PronounChoice.NEUTRAL,
 ) : CertificatePayload {
     override val type: CertificateType get() = CertificateType.MEDICAL_LEAVE_EXTENSION
 
@@ -95,6 +187,9 @@ data class GeneralMedicalPayload(
     val clinicalFindings: String = "",
     val doctorRemarks: String = "",
     val additionalInfo: String = "",
+    override val includeDiagnosis: Boolean = false,
+    override val addressee: String = "",
+    override val pronounChoice: PronounChoice = PronounChoice.NEUTRAL,
 ) : CertificatePayload {
     override val type: CertificateType get() = CertificateType.GENERAL_MEDICAL
 }
@@ -105,6 +200,13 @@ data class HospitalAdmissionPayload(
     val hospitalDetails: String = "",
     val dischargeDate: String = "",
     val additionalRemarks: String = "",
+    val admissionTime: String = "",
+    val admissionNumber: String = "",
+    val wardOrDepartment: String = "",
+    val admissionStatus: HospitalAdmissionStatus = HospitalAdmissionStatus.CURRENTLY_ADMITTED,
+    override val includeDiagnosis: Boolean = false,
+    override val addressee: String = "",
+    override val pronounChoice: PronounChoice = PronounChoice.NEUTRAL,
 ) : CertificatePayload {
     override val type: CertificateType get() = CertificateType.HOSPITAL_ADMISSION
 }
@@ -115,10 +217,30 @@ data class MedicalAttendancePayload(
     val attendancePurpose: String = "",
     val attendanceDetails: String = "",
     val additionalRemarks: String = "",
+    val visitDates: List<String> = emptyList(),
+    val attendanceTimeFrom: String = "",
+    val attendanceTimeTo: String = "",
+    override val includeDiagnosis: Boolean = false,
+    override val addressee: String = "",
+    override val pronounChoice: PronounChoice = PronounChoice.NEUTRAL,
 ) : CertificatePayload {
     override val type: CertificateType get() = CertificateType.MEDICAL_ATTENDANCE
 
+    fun effectiveVisitDates(): List<String> {
+        val explicit = visitDates.map { it.trim() }.filter { it.isNotEmpty() }
+        if (explicit.isNotEmpty()) return explicit
+        val start = attendanceStartDate.trim()
+        val end = attendanceEndDate.trim()
+        return when {
+            start.isNotEmpty() && end.isNotEmpty() && start != end -> listOf(start, end)
+            start.isNotEmpty() -> listOf(start)
+            else -> emptyList()
+        }
+    }
+
     fun calculatedAttendanceDays(): Long? {
+        val explicit = visitDates.map { it.trim() }.filter { it.isNotEmpty() }
+        if (explicit.isNotEmpty()) return explicit.distinct().size.toLong()
         if (attendanceStartDate.isBlank()) return null
         val end = attendanceEndDate.ifBlank { attendanceStartDate }
         return inclusiveDaysBetween(attendanceStartDate, end)
@@ -133,6 +255,14 @@ data class TravelFitnessPayload(
     val fitnessAssessment: String = "",
     val travelRestrictions: String = "",
     val additionalRemarks: String = "",
+    val travelFrom: String = "",
+    val travelTo: String = "",
+    val travelDecision: TravelDecision = TravelDecision.FIT_TO_TRAVEL,
+    val gestationWeeks: String = "",
+    val specialAssistance: String = "",
+    override val includeDiagnosis: Boolean = false,
+    override val addressee: String = "",
+    override val pronounChoice: PronounChoice = PronounChoice.NEUTRAL,
 ) : CertificatePayload {
     override val type: CertificateType get() = CertificateType.TRAVEL_FITNESS
 }
@@ -145,6 +275,14 @@ data class SchoolCollegeMedicalPayload(
     val absenceEndDate: String = "",
     val medicalAssessment: String = "",
     val additionalRemarks: String = "",
+    val rollOrAdmissionNo: String = "",
+    val guardianName: String = "",
+    val guardianRelation: String = "",
+    val schoolPurpose: SchoolMedicalPurpose = SchoolMedicalPurpose.MEDICAL_LEAVE,
+    val affectedExamDates: String = "",
+    override val includeDiagnosis: Boolean = false,
+    override val addressee: String = "",
+    override val pronounChoice: PronounChoice = PronounChoice.NEUTRAL,
 ) : CertificatePayload {
     override val type: CertificateType get() = CertificateType.SCHOOL_COLLEGE_MEDICAL
 
@@ -181,6 +319,9 @@ object CertificatePayloadCodec {
     fun serialize(payload: CertificatePayload): String {
         val obj = JSONObject()
         obj.put(KEY_TYPE, payload.type.id)
+        obj.put("includeDiagnosis", payload.includeDiagnosis)
+        obj.put("addressee", payload.addressee)
+        obj.put("pronounChoice", payload.pronounChoice.name)
         when (payload) {
             is MedicalLeavePayload -> {
                 obj.put("examinationDate", payload.examinationDate)
@@ -188,6 +329,8 @@ object CertificatePayloadCodec {
                 obj.put("restStartDate", payload.restStartDate)
                 obj.put("restEndDate", payload.restEndDate)
                 obj.put("additionalRemarks", payload.additionalRemarks)
+                obj.put("basis", payload.basis.name)
+                obj.put("treatmentStartDate", payload.treatmentStartDate)
             }
             is MedicalFitnessPayload -> {
                 obj.put("examinationDate", payload.examinationDate)
@@ -195,6 +338,10 @@ object CertificatePayloadCodec {
                 obj.put("fitnessAssessment", payload.fitnessAssessment)
                 obj.put("fitnessDecision", payload.fitnessDecision.name)
                 obj.put("remarksOrRestrictions", payload.remarksOrRestrictions)
+                obj.put("recoveredFrom", payload.recoveredFrom)
+                obj.put("reviewDate", payload.reviewDate)
+                obj.put("validUntil", payload.validUntil)
+                obj.put("noInfectiousSigns", payload.noInfectiousSigns)
             }
             is JobJoiningFitnessPayload -> {
                 obj.put("examinationDate", payload.examinationDate)
@@ -203,6 +350,9 @@ object CertificatePayloadCodec {
                 obj.put("fitnessAssessment", payload.fitnessAssessment)
                 obj.put("fitnessDecision", payload.fitnessDecision.name)
                 obj.put("remarksOrRestrictions", payload.remarksOrRestrictions)
+                obj.put("jobNature", payload.jobNature)
+                obj.put("basicExamination", payload.basicExamination)
+                obj.put("doctorOpinion", payload.doctorOpinion)
             }
             is MedicalLeaveExtensionPayload -> {
                 if (payload.originalCertificateId != null) {
@@ -230,6 +380,10 @@ object CertificatePayloadCodec {
                 obj.put("hospitalDetails", payload.hospitalDetails)
                 obj.put("dischargeDate", payload.dischargeDate)
                 obj.put("additionalRemarks", payload.additionalRemarks)
+                obj.put("admissionTime", payload.admissionTime)
+                obj.put("admissionNumber", payload.admissionNumber)
+                obj.put("wardOrDepartment", payload.wardOrDepartment)
+                obj.put("admissionStatus", payload.admissionStatus.name)
             }
             is MedicalAttendancePayload -> {
                 obj.put("attendanceStartDate", payload.attendanceStartDate)
@@ -237,6 +391,9 @@ object CertificatePayloadCodec {
                 obj.put("attendancePurpose", payload.attendancePurpose)
                 obj.put("attendanceDetails", payload.attendanceDetails)
                 obj.put("additionalRemarks", payload.additionalRemarks)
+                obj.put("visitDates", JSONArray(payload.visitDates))
+                obj.put("attendanceTimeFrom", payload.attendanceTimeFrom)
+                obj.put("attendanceTimeTo", payload.attendanceTimeTo)
             }
             is TravelFitnessPayload -> {
                 obj.put("examinationDate", payload.examinationDate)
@@ -246,6 +403,11 @@ object CertificatePayloadCodec {
                 obj.put("fitnessAssessment", payload.fitnessAssessment)
                 obj.put("travelRestrictions", payload.travelRestrictions)
                 obj.put("additionalRemarks", payload.additionalRemarks)
+                obj.put("travelFrom", payload.travelFrom)
+                obj.put("travelTo", payload.travelTo)
+                obj.put("travelDecision", payload.travelDecision.name)
+                obj.put("gestationWeeks", payload.gestationWeeks)
+                obj.put("specialAssistance", payload.specialAssistance)
             }
             is SchoolCollegeMedicalPayload -> {
                 obj.put("institutionName", payload.institutionName)
@@ -255,6 +417,11 @@ object CertificatePayloadCodec {
                 obj.put("absenceEndDate", payload.absenceEndDate)
                 obj.put("medicalAssessment", payload.medicalAssessment)
                 obj.put("additionalRemarks", payload.additionalRemarks)
+                obj.put("rollOrAdmissionNo", payload.rollOrAdmissionNo)
+                obj.put("guardianName", payload.guardianName)
+                obj.put("guardianRelation", payload.guardianRelation)
+                obj.put("schoolPurpose", payload.schoolPurpose.name)
+                obj.put("affectedExamDates", payload.affectedExamDates)
             }
         }
         return obj.toString()
@@ -269,6 +436,9 @@ object CertificatePayloadCodec {
         if (storedType.isNotBlank() && !storedType.equals(type.id, ignoreCase = true)) {
             throw IllegalArgumentException("Payload type '$storedType' does not match certificate type '${type.id}'.")
         }
+        val includeDiagnosis = obj.optBoolean("includeDiagnosis", false)
+        val addressee = obj.optString("addressee")
+        val pronounChoice = PronounChoice.fromStored(obj.optString("pronounChoice"))
         when (type) {
             CertificateType.MEDICAL_LEAVE -> MedicalLeavePayload(
                 examinationDate = obj.optString("examinationDate"),
@@ -276,6 +446,11 @@ object CertificatePayloadCodec {
                 restStartDate = obj.optString("restStartDate"),
                 restEndDate = obj.optString("restEndDate"),
                 additionalRemarks = obj.optString("additionalRemarks"),
+                basis = MedicalLeaveBasis.fromStored(obj.optString("basis")),
+                treatmentStartDate = obj.optString("treatmentStartDate"),
+                includeDiagnosis = includeDiagnosis,
+                addressee = addressee,
+                pronounChoice = pronounChoice,
             )
             CertificateType.MEDICAL_FITNESS -> MedicalFitnessPayload(
                 examinationDate = obj.optString("examinationDate"),
@@ -283,6 +458,13 @@ object CertificatePayloadCodec {
                 fitnessAssessment = obj.optString("fitnessAssessment"),
                 fitnessDecision = FitnessDecision.fromStored(obj.optString("fitnessDecision")),
                 remarksOrRestrictions = obj.optString("remarksOrRestrictions"),
+                recoveredFrom = obj.optString("recoveredFrom"),
+                reviewDate = obj.optString("reviewDate"),
+                validUntil = obj.optString("validUntil"),
+                noInfectiousSigns = obj.optBoolean("noInfectiousSigns", false),
+                includeDiagnosis = includeDiagnosis,
+                addressee = addressee,
+                pronounChoice = pronounChoice,
             )
             CertificateType.JOB_JOINING_FITNESS -> JobJoiningFitnessPayload(
                 examinationDate = obj.optString("examinationDate"),
@@ -291,6 +473,12 @@ object CertificatePayloadCodec {
                 fitnessAssessment = obj.optString("fitnessAssessment"),
                 fitnessDecision = FitnessDecision.fromStored(obj.optString("fitnessDecision")),
                 remarksOrRestrictions = obj.optString("remarksOrRestrictions"),
+                jobNature = obj.optString("jobNature"),
+                basicExamination = obj.optString("basicExamination"),
+                doctorOpinion = obj.optString("doctorOpinion"),
+                includeDiagnosis = includeDiagnosis,
+                addressee = addressee,
+                pronounChoice = pronounChoice,
             )
             CertificateType.MEDICAL_LEAVE_EXTENSION -> MedicalLeaveExtensionPayload(
                 originalCertificateId = if (obj.has("originalCertificateId")) obj.optLong("originalCertificateId") else null,
@@ -302,6 +490,9 @@ object CertificatePayloadCodec {
                 extendedLeaveEndDate = obj.optString("extendedLeaveEndDate"),
                 extensionReason = obj.optString("extensionReason"),
                 additionalRemarks = obj.optString("additionalRemarks"),
+                includeDiagnosis = includeDiagnosis,
+                addressee = addressee,
+                pronounChoice = pronounChoice,
             )
             CertificateType.GENERAL_MEDICAL -> GeneralMedicalPayload(
                 examinationDate = obj.optString("examinationDate"),
@@ -309,21 +500,52 @@ object CertificatePayloadCodec {
                 clinicalFindings = obj.optString("clinicalFindings"),
                 doctorRemarks = obj.optString("doctorRemarks"),
                 additionalInfo = obj.optString("additionalInfo"),
+                includeDiagnosis = includeDiagnosis,
+                addressee = addressee,
+                pronounChoice = pronounChoice,
             )
-            CertificateType.HOSPITAL_ADMISSION -> HospitalAdmissionPayload(
-                admissionDate = obj.optString("admissionDate"),
-                admissionPurpose = obj.optString("admissionPurpose"),
-                hospitalDetails = obj.optString("hospitalDetails"),
-                dischargeDate = obj.optString("dischargeDate"),
-                additionalRemarks = obj.optString("additionalRemarks"),
-            )
-            CertificateType.MEDICAL_ATTENDANCE -> MedicalAttendancePayload(
-                attendanceStartDate = obj.optString("attendanceStartDate"),
-                attendanceEndDate = obj.optString("attendanceEndDate"),
-                attendancePurpose = obj.optString("attendancePurpose"),
-                attendanceDetails = obj.optString("attendanceDetails"),
-                additionalRemarks = obj.optString("additionalRemarks"),
-            )
+            CertificateType.HOSPITAL_ADMISSION -> {
+                val discharge = obj.optString("dischargeDate")
+                val status = HospitalAdmissionStatus.fromStored(obj.optString("admissionStatus"))
+                    ?: if (discharge.isNotBlank()) HospitalAdmissionStatus.DISCHARGED else HospitalAdmissionStatus.CURRENTLY_ADMITTED
+                HospitalAdmissionPayload(
+                    admissionDate = obj.optString("admissionDate"),
+                    admissionPurpose = obj.optString("admissionPurpose"),
+                    hospitalDetails = obj.optString("hospitalDetails"),
+                    dischargeDate = discharge,
+                    additionalRemarks = obj.optString("additionalRemarks"),
+                    admissionTime = obj.optString("admissionTime"),
+                    admissionNumber = obj.optString("admissionNumber"),
+                    wardOrDepartment = obj.optString("wardOrDepartment"),
+                    admissionStatus = status,
+                    includeDiagnosis = includeDiagnosis,
+                    addressee = addressee,
+                    pronounChoice = pronounChoice,
+                )
+            }
+            CertificateType.MEDICAL_ATTENDANCE -> {
+                val visitArray = obj.optJSONArray("visitDates")
+                val visits = if (visitArray != null) {
+                    (0 until visitArray.length()).mapNotNull { idx ->
+                        visitArray.optString(idx).trim().takeIf { it.isNotEmpty() }
+                    }
+                } else {
+                    emptyList()
+                }
+                MedicalAttendancePayload(
+                    attendanceStartDate = obj.optString("attendanceStartDate"),
+                    attendanceEndDate = obj.optString("attendanceEndDate"),
+                    attendancePurpose = obj.optString("attendancePurpose"),
+                    attendanceDetails = obj.optString("attendanceDetails"),
+                    additionalRemarks = obj.optString("additionalRemarks"),
+                    visitDates = visits,
+                    attendanceTimeFrom = obj.optString("attendanceTimeFrom"),
+                    attendanceTimeTo = obj.optString("attendanceTimeTo"),
+                    includeDiagnosis = includeDiagnosis,
+                    addressee = addressee,
+                    pronounChoice = pronounChoice,
+                )
+            }
             CertificateType.TRAVEL_FITNESS -> TravelFitnessPayload(
                 examinationDate = obj.optString("examinationDate"),
                 travelStartDate = obj.optString("travelStartDate"),
@@ -332,6 +554,14 @@ object CertificatePayloadCodec {
                 fitnessAssessment = obj.optString("fitnessAssessment"),
                 travelRestrictions = obj.optString("travelRestrictions"),
                 additionalRemarks = obj.optString("additionalRemarks"),
+                travelFrom = obj.optString("travelFrom"),
+                travelTo = obj.optString("travelTo"),
+                travelDecision = TravelDecision.fromStored(obj.optString("travelDecision")),
+                gestationWeeks = obj.optString("gestationWeeks"),
+                specialAssistance = obj.optString("specialAssistance"),
+                includeDiagnosis = includeDiagnosis,
+                addressee = addressee,
+                pronounChoice = pronounChoice,
             )
             CertificateType.SCHOOL_COLLEGE_MEDICAL -> SchoolCollegeMedicalPayload(
                 institutionName = obj.optString("institutionName"),
@@ -341,6 +571,14 @@ object CertificatePayloadCodec {
                 absenceEndDate = obj.optString("absenceEndDate"),
                 medicalAssessment = obj.optString("medicalAssessment"),
                 additionalRemarks = obj.optString("additionalRemarks"),
+                rollOrAdmissionNo = obj.optString("rollOrAdmissionNo"),
+                guardianName = obj.optString("guardianName"),
+                guardianRelation = obj.optString("guardianRelation"),
+                schoolPurpose = SchoolMedicalPurpose.fromStored(obj.optString("schoolPurpose")),
+                affectedExamDates = obj.optString("affectedExamDates"),
+                includeDiagnosis = includeDiagnosis,
+                addressee = addressee,
+                pronounChoice = pronounChoice,
             )
         }
     }

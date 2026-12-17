@@ -34,8 +34,8 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.Switch
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -88,6 +88,12 @@ import com.certq.core.designsystem.component.StatusBadgeTone
 import com.certq.core.designsystem.theme.CertQSpacing
 import com.certq.core.designsystem.theme.CertQTheme
 import com.certq.core.domain.model.CertificateDraftStatus
+import com.certq.core.domain.model.HospitalAdmissionStatus
+import com.certq.core.domain.model.MedicalLeaveBasis
+import com.certq.core.domain.model.NumberToWordsFormatter
+import com.certq.core.domain.model.PronounChoice
+import com.certq.core.domain.model.SchoolMedicalPurpose
+import com.certq.core.domain.model.TravelDecision
 import com.certq.core.domain.model.CertificatePayload
 import com.certq.core.domain.model.CertificateType
 import com.certq.core.domain.model.CertificateWordingRenderer
@@ -524,6 +530,20 @@ fun CertificateDraftFormScreen(
                     is SchoolCollegeMedicalPayload -> SchoolCollegeFormFields(payload, validationErrors, onPayloadChanged)
                 }
 
+                CertificatePresentationAndPrivacySection(
+                    payload = currentPayload,
+                    errors = validationErrors,
+                    onChange = { updated -> onPayloadChanged(updated) },
+                )
+
+                validationErrors.warnings.forEach { warningMsg ->
+                    CertQInfoPanel(
+                        title = "Clinical / Administrative Notice",
+                        body = warningMsg,
+                        tone = InfoPanelTone.WARNING,
+                    )
+                }
+
                 CertQPrimaryButton(
                     text = "Review Draft",
                     onClick = {
@@ -566,6 +586,20 @@ private fun MedicalLeaveFormFields(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
         Text("Clinical & Leave Details", style = MaterialTheme.typography.titleLarge)
+        CertQEnumDropdown(
+            label = "Certification Basis *",
+            selectedLabel = payload.basis.label,
+            options = MedicalLeaveBasis.entries.map { it to it.label },
+            onSelect = { onChange(payload.copy(basis = it)) },
+        )
+        if (payload.basis == MedicalLeaveBasis.UNDER_TREATMENT_SINCE) {
+            CertQDateField(
+                value = payload.treatmentStartDate,
+                label = "Under Medical Care Since *",
+                errorMessage = errors.errorFor("treatmentStartDate"),
+                onDateSelected = { onChange(payload.copy(treatmentStartDate = it)) },
+            )
+        }
         CertQDateField(
             value = payload.examinationDate,
             label = "Clinical Examination Date *",
@@ -575,7 +609,7 @@ private fun MedicalLeaveFormFields(
         CertQFormTextField(
             value = payload.clinicalFindings,
             onValueChange = { onChange(payload.copy(clinicalFindings = it)) },
-            label = "Clinical Findings / Medical Reason *",
+            label = if (payload.includeDiagnosis) "Clinical Findings / Medical Reason *" else "Clinical Findings / Medical Reason (Optional when disclosure is off)",
             errorMessage = errors.errorFor("clinicalFindings"),
             singleLine = false,
             minLines = 3,
@@ -596,9 +630,9 @@ private fun MedicalLeaveFormFields(
         val days = payload.calculatedRestDays()
         if (days != null) {
             CertQInfoPanel(
-                title = "Calculated Rest Duration: $days day(s)",
-                body = "Calculated automatically from the selected rest start and end dates.",
-                tone = InfoPanelTone.INFO,
+                title = "Calculated Rest Duration: ${NumberToWordsFormatter.formatDays(days)}",
+                body = "Calculated automatically from the selected rest start and end dates, both days inclusive.",
+                tone = if (days > 30L) InfoPanelTone.WARNING else InfoPanelTone.INFO,
             )
         }
         CertQFormTextField(
@@ -649,6 +683,39 @@ private fun MedicalFitnessFormFields(
             onSelect = { onChange(payload.copy(fitnessDecision = it)) },
         )
         CertQFormTextField(
+            value = payload.recoveredFrom,
+            onValueChange = { onChange(payload.copy(recoveredFrom = it)) },
+            label = "Recovered From (Optional)",
+            errorMessage = errors.errorFor("recoveredFrom"),
+            imeAction = ImeAction.Next,
+        )
+        CertQDateField(
+            value = payload.reviewDate,
+            label = "Re-evaluation / Review Date (Optional)",
+            errorMessage = errors.errorFor("reviewDate"),
+            onDateSelected = { onChange(payload.copy(reviewDate = it)) },
+        )
+        CertQDateField(
+            value = payload.validUntil,
+            label = "Valid Until Date (Optional)",
+            errorMessage = errors.errorFor("validUntil"),
+            onDateSelected = { onChange(payload.copy(validUntil = it)) },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small),
+        ) {
+            Checkbox(
+                checked = payload.noInfectiousSigns,
+                onCheckedChange = { onChange(payload.copy(noInfectiousSigns = it)) },
+            )
+            Text(
+                text = "No clinical signs of infectious disease observed",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        CertQFormTextField(
             value = payload.remarksOrRestrictions,
             onValueChange = { onChange(payload.copy(remarksOrRestrictions = it)) },
             label = "Remarks or Restrictions (Optional)",
@@ -689,6 +756,22 @@ private fun JobJoiningFormFields(
             imeAction = ImeAction.Next,
         )
         CertQFormTextField(
+            value = payload.jobNature,
+            onValueChange = { onChange(payload.copy(jobNature = it)) },
+            label = "Nature of Duty (Optional, e.g., Sedentary, Fieldwork)",
+            errorMessage = errors.errorFor("jobNature"),
+            imeAction = ImeAction.Next,
+        )
+        CertQFormTextField(
+            value = payload.basicExamination,
+            onValueChange = { onChange(payload.copy(basicExamination = it)) },
+            label = "Basic Examination Summary (Optional)",
+            errorMessage = errors.errorFor("basicExamination"),
+            singleLine = false,
+            minLines = 2,
+            imeAction = ImeAction.Next,
+        )
+        CertQFormTextField(
             value = payload.fitnessAssessment,
             onValueChange = { onChange(payload.copy(fitnessAssessment = it)) },
             label = "Occupational Fitness Assessment *",
@@ -701,6 +784,15 @@ private fun JobJoiningFormFields(
             selected = payload.fitnessDecision,
             errorMessage = errors.errorFor("fitnessDecision"),
             onSelect = { onChange(payload.copy(fitnessDecision = it)) },
+        )
+        CertQFormTextField(
+            value = payload.doctorOpinion,
+            onValueChange = { onChange(payload.copy(doctorOpinion = it)) },
+            label = "Doctor's Clinical Opinion (Optional)",
+            errorMessage = errors.errorFor("doctorOpinion"),
+            singleLine = false,
+            minLines = 2,
+            imeAction = ImeAction.Next,
         )
         CertQFormTextField(
             value = payload.remarksOrRestrictions,
@@ -904,6 +996,33 @@ private fun HospitalAdmissionFormFields(
             onDateSelected = { onChange(payload.copy(admissionDate = it)) },
         )
         CertQFormTextField(
+            value = payload.admissionTime,
+            onValueChange = { onChange(payload.copy(admissionTime = it)) },
+            label = "Admission Time (Optional, HH:mm)",
+            errorMessage = errors.errorFor("admissionTime"),
+            imeAction = ImeAction.Next,
+        )
+        CertQEnumDropdown(
+            label = "Admission Status *",
+            selectedLabel = payload.admissionStatus.label,
+            options = HospitalAdmissionStatus.entries.map { it to it.label },
+            onSelect = { onChange(payload.copy(admissionStatus = it)) },
+        )
+        CertQFormTextField(
+            value = payload.admissionNumber,
+            onValueChange = { onChange(payload.copy(admissionNumber = it)) },
+            label = "IP / Admission Number (Optional)",
+            errorMessage = errors.errorFor("admissionNumber"),
+            imeAction = ImeAction.Next,
+        )
+        CertQFormTextField(
+            value = payload.wardOrDepartment,
+            onValueChange = { onChange(payload.copy(wardOrDepartment = it)) },
+            label = "Ward / Unit (Optional)",
+            errorMessage = errors.errorFor("wardOrDepartment"),
+            imeAction = ImeAction.Next,
+        )
+        CertQFormTextField(
             value = payload.admissionPurpose,
             onValueChange = { onChange(payload.copy(admissionPurpose = it)) },
             label = "Admission Purpose / Reason *",
@@ -923,7 +1042,7 @@ private fun HospitalAdmissionFormFields(
         )
         CertQDateField(
             value = payload.dischargeDate,
-            label = "Discharge Date (Optional)",
+            label = if (payload.admissionStatus == HospitalAdmissionStatus.DISCHARGED) "Discharge Date *" else "Discharge Date (Optional)",
             errorMessage = errors.errorFor("dischargeDate"),
             onDateSelected = { onChange(payload.copy(dischargeDate = it)) },
         )
@@ -939,19 +1058,28 @@ private fun HospitalAdmissionFormFields(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MedicalAttendanceFormFields(
     payload: MedicalAttendancePayload,
     errors: CertificateValidationResult,
     onChange: (MedicalAttendancePayload) -> Unit,
 ) {
+    var pendingVisitDate by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
         Text("Attendance Details", style = MaterialTheme.typography.titleLarge)
         CertQDateField(
             value = payload.attendanceStartDate,
             label = "Attendance Date (or Start Date) *",
-            errorMessage = errors.errorFor("attendanceStartDate"),
-            onDateSelected = { onChange(payload.copy(attendanceStartDate = it)) },
+            errorMessage = errors.errorFor("attendanceStartDate") ?: errors.errorFor("visitDates"),
+            onDateSelected = { selected ->
+                val updatedVisits = if (payload.visitDates.isEmpty()) {
+                    listOf(selected)
+                } else {
+                    payload.visitDates
+                }
+                onChange(payload.copy(attendanceStartDate = selected, visitDates = updatedVisits))
+            },
         )
         CertQDateField(
             value = payload.attendanceEndDate,
@@ -959,10 +1087,68 @@ private fun MedicalAttendanceFormFields(
             errorMessage = errors.errorFor("attendanceEndDate"),
             onDateSelected = { onChange(payload.copy(attendanceEndDate = it)) },
         )
+        CertQDateField(
+            value = pendingVisitDate,
+            label = "Add Discrete Visit Date (Optional, for non-consecutive visits)",
+            errorMessage = null,
+            onDateSelected = { selected ->
+                pendingVisitDate = ""
+                val existing = payload.effectiveVisitDates()
+                if (!existing.contains(selected)) {
+                    onChange(payload.copy(visitDates = existing + selected))
+                }
+            },
+        )
+        val visits = payload.effectiveVisitDates()
+        if (visits.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small),
+                verticalArrangement = Arrangement.spacedBy(CertQSpacing.small),
+            ) {
+                visits.forEach { d ->
+                    FilterChip(
+                        selected = true,
+                        onClick = {
+                            val remaining = visits.filterNot { it == d }
+                            onChange(
+                                payload.copy(
+                                    visitDates = remaining,
+                                    attendanceStartDate = remaining.firstOrNull().orEmpty(),
+                                ),
+                            )
+                        },
+                        label = { Text("$d ×") },
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small),
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                CertQFormTextField(
+                    value = payload.attendanceTimeFrom,
+                    onValueChange = { onChange(payload.copy(attendanceTimeFrom = it)) },
+                    label = "Time From (HH:mm)",
+                    errorMessage = errors.errorFor("attendanceTimeFrom"),
+                    imeAction = ImeAction.Next,
+                )
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                CertQFormTextField(
+                    value = payload.attendanceTimeTo,
+                    onValueChange = { onChange(payload.copy(attendanceTimeTo = it)) },
+                    label = "Time To (HH:mm)",
+                    errorMessage = errors.errorFor("attendanceTimeTo"),
+                    imeAction = ImeAction.Next,
+                )
+            }
+        }
         val days = payload.calculatedAttendanceDays()
         if (days != null) {
             CertQInfoPanel(
-                title = "Calculated Attendance Span: $days day(s)",
+                title = "Recorded Attendance: ${NumberToWordsFormatter.formatDays(days)}",
                 body = "Calculated from attendance date(s).",
                 tone = InfoPanelTone.INFO,
             )
@@ -1029,6 +1215,40 @@ private fun TravelFitnessFormFields(
             imeAction = ImeAction.Next,
         )
         CertQFormTextField(
+            value = payload.travelFrom,
+            onValueChange = { onChange(payload.copy(travelFrom = it)) },
+            label = "Travel Origin (Optional)",
+            errorMessage = errors.errorFor("travelFrom"),
+            imeAction = ImeAction.Next,
+        )
+        CertQFormTextField(
+            value = payload.travelTo,
+            onValueChange = { onChange(payload.copy(travelTo = it)) },
+            label = "Travel Destination (Optional)",
+            errorMessage = errors.errorFor("travelTo"),
+            imeAction = ImeAction.Next,
+        )
+        CertQEnumDropdown(
+            label = "Travel Fitness Decision *",
+            selectedLabel = payload.travelDecision.label,
+            options = TravelDecision.entries.map { it to it.label },
+            onSelect = { onChange(payload.copy(travelDecision = it)) },
+        )
+        CertQFormTextField(
+            value = payload.gestationWeeks,
+            onValueChange = { onChange(payload.copy(gestationWeeks = it)) },
+            label = "Gestation Weeks (Optional, if applicable)",
+            errorMessage = errors.errorFor("gestationWeeks"),
+            imeAction = ImeAction.Next,
+        )
+        CertQFormTextField(
+            value = payload.specialAssistance,
+            onValueChange = { onChange(payload.copy(specialAssistance = it)) },
+            label = "Special Assistance (Optional, e.g., Wheelchair)",
+            errorMessage = errors.errorFor("specialAssistance"),
+            imeAction = ImeAction.Next,
+        )
+        CertQFormTextField(
             value = payload.fitnessAssessment,
             onValueChange = { onChange(payload.copy(fitnessAssessment = it)) },
             label = "Travel Fitness Assessment *",
@@ -1080,6 +1300,42 @@ private fun SchoolCollegeFormFields(
             errorMessage = errors.errorFor("classOrCourse"),
             imeAction = ImeAction.Next,
         )
+        CertQFormTextField(
+            value = payload.rollOrAdmissionNo,
+            onValueChange = { onChange(payload.copy(rollOrAdmissionNo = it)) },
+            label = "Roll / Admission Number (Optional)",
+            errorMessage = errors.errorFor("rollOrAdmissionNo"),
+            imeAction = ImeAction.Next,
+        )
+        CertQFormTextField(
+            value = payload.guardianName,
+            onValueChange = { onChange(payload.copy(guardianName = it)) },
+            label = "Parent / Guardian Name (Optional)",
+            errorMessage = errors.errorFor("guardianName"),
+            imeAction = ImeAction.Next,
+        )
+        CertQFormTextField(
+            value = payload.guardianRelation,
+            onValueChange = { onChange(payload.copy(guardianRelation = it)) },
+            label = "Guardian Relationship (Optional, e.g., Father, Mother)",
+            errorMessage = errors.errorFor("guardianRelation"),
+            imeAction = ImeAction.Next,
+        )
+        CertQEnumDropdown(
+            label = "Certificate Purpose *",
+            selectedLabel = payload.schoolPurpose.label,
+            options = SchoolMedicalPurpose.entries.map { it to it.label },
+            onSelect = { onChange(payload.copy(schoolPurpose = it)) },
+        )
+        if (payload.schoolPurpose == SchoolMedicalPurpose.EXAM_EXEMPTION) {
+            CertQFormTextField(
+                value = payload.affectedExamDates,
+                onValueChange = { onChange(payload.copy(affectedExamDates = it)) },
+                label = "Affected Exam Date(s) / Subject(s)",
+                errorMessage = errors.errorFor("affectedExamDates"),
+                imeAction = ImeAction.Next,
+            )
+        }
         CertQDateField(
             value = payload.examinationDate,
             label = "Examination Date *",
@@ -1101,15 +1357,15 @@ private fun SchoolCollegeFormFields(
         val days = payload.calculatedAbsenceDays()
         if (days != null) {
             CertQInfoPanel(
-                title = "Calculated Absence Duration: $days day(s)",
-                body = "Calculated automatically from absence dates.",
+                title = "Calculated Absence Duration: ${NumberToWordsFormatter.formatDays(days)}",
+                body = "Calculated automatically from absence dates, both days inclusive.",
                 tone = InfoPanelTone.INFO,
             )
         }
         CertQFormTextField(
             value = payload.medicalAssessment,
             onValueChange = { onChange(payload.copy(medicalAssessment = it)) },
-            label = "Medical Assessment *",
+            label = if (payload.includeDiagnosis) "Medical Assessment *" else "Medical Assessment (Optional when disclosure is off)",
             errorMessage = errors.errorFor("medicalAssessment"),
             singleLine = false,
             minLines = 3,
@@ -1124,6 +1380,123 @@ private fun SchoolCollegeFormFields(
             minLines = 2,
             imeAction = ImeAction.Done,
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CertificatePresentationAndPrivacySection(
+    payload: CertificatePayload,
+    errors: CertificateValidationResult,
+    onChange: (CertificatePayload) -> Unit,
+) {
+    fun updateCommon(
+        includeDiagnosis: Boolean = payload.includeDiagnosis,
+        addressee: String = payload.addressee,
+        pronounChoice: PronounChoice = payload.pronounChoice,
+    ): CertificatePayload = when (payload) {
+        is MedicalLeavePayload -> payload.copy(includeDiagnosis = includeDiagnosis, addressee = addressee, pronounChoice = pronounChoice)
+        is MedicalFitnessPayload -> payload.copy(includeDiagnosis = includeDiagnosis, addressee = addressee, pronounChoice = pronounChoice)
+        is JobJoiningFitnessPayload -> payload.copy(includeDiagnosis = includeDiagnosis, addressee = addressee, pronounChoice = pronounChoice)
+        is MedicalLeaveExtensionPayload -> payload.copy(includeDiagnosis = includeDiagnosis, addressee = addressee, pronounChoice = pronounChoice)
+        is GeneralMedicalPayload -> payload.copy(includeDiagnosis = includeDiagnosis, addressee = addressee, pronounChoice = pronounChoice)
+        is HospitalAdmissionPayload -> payload.copy(includeDiagnosis = includeDiagnosis, addressee = addressee, pronounChoice = pronounChoice)
+        is MedicalAttendancePayload -> payload.copy(includeDiagnosis = includeDiagnosis, addressee = addressee, pronounChoice = pronounChoice)
+        is TravelFitnessPayload -> payload.copy(includeDiagnosis = includeDiagnosis, addressee = addressee, pronounChoice = pronounChoice)
+        is SchoolCollegeMedicalPayload -> payload.copy(includeDiagnosis = includeDiagnosis, addressee = addressee, pronounChoice = pronounChoice)
+    }
+
+    CertQCard {
+        Text("Privacy & Presentation", style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = CertQSpacing.small)) {
+                Text(
+                    text = "Disclose Diagnosis / Clinical Findings",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = if (payload.includeDiagnosis) {
+                        "Clinical findings will appear in the issued wording."
+                    } else {
+                        "Off by default for patient privacy; neutral medical wording will be used."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CertQTheme.colors.mutedText,
+                )
+            }
+            Switch(
+                checked = payload.includeDiagnosis,
+                onCheckedChange = { onChange(updateCommon(includeDiagnosis = it)) },
+            )
+        }
+        CertQEnumDropdown(
+            label = "Pronoun Style",
+            selectedLabel = payload.pronounChoice.label,
+            options = PronounChoice.entries.map { it to it.label },
+            onSelect = { onChange(updateCommon(pronounChoice = it)) },
+        )
+        CertQFormTextField(
+            value = payload.addressee,
+            onValueChange = { onChange(updateCommon(addressee = it)) },
+            label = "Recipient / Addressee (Optional, e.g., The Principal)",
+            errorMessage = errors.errorFor("addressee"),
+            imeAction = ImeAction.Done,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> CertQEnumDropdown(
+    label: String,
+    selectedLabel: String,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit,
+    errorMessage: String? = null,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ExposedDropdownMenuBox(
+            expanded = expanded,
+            onExpandedChange = { expanded = !expanded },
+        ) {
+            OutlinedTextField(
+                value = selectedLabel,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text(label) },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                isError = errorMessage != null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+            )
+            ExposedDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+            ) {
+                options.forEach { (item, itemLabel) ->
+                    DropdownMenuItem(
+                        text = { Text(itemLabel) },
+                        onClick = {
+                            onSelect(item)
+                            expanded = false
+                        },
+                    )
+                }
+            }
+        }
+        if (errorMessage != null) {
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
     }
 }
 
@@ -1274,13 +1647,14 @@ fun CertificateDraftReviewScreen(
             data.institute?.id?.let { instId ->
                 numberingPreview = viewModel.getNumberingPreview(instId)
             }
-            if (!wordingInitialized && data.patient != null && data.institute != null) {
-                wordingText = CertificateWordingRenderer.render(
+            if (!wordingInitialized && data.patient != null && data.institute != null && data.doctor != null) {
+                val res = CertificateWordingRenderer.renderResult(
                     payload = data.payload,
                     patient = PatientSnapshot.fromEntity(data.patient),
                     institute = InstituteSnapshot.fromEntity(data.institute),
-                    doctor = data.doctor?.let { DoctorSnapshot.fromEntity(it) },
+                    doctor = DoctorSnapshot.fromEntity(data.doctor),
                 )
+                wordingText = res.fullWording
                 wordingInitialized = true
             }
         }
@@ -1425,7 +1799,29 @@ fun CertificateDraftReviewScreen(
             item {
                 CertQCard {
                     Text("Entered Certificate Information", style = MaterialTheme.typography.titleMedium)
+                    ContextRow(
+                        "Diagnosis Disclosure",
+                        if (data.payload.includeDiagnosis) "Included in certificate" else "Hidden (Privacy Default)",
+                    )
+                    ContextRow("Pronoun Style", data.payload.pronounChoice.label)
+                    if (data.payload.addressee.isNotBlank()) {
+                        ContextRow("Addressee", data.payload.addressee)
+                    }
                     ReviewPayloadRows(data.payload)
+                }
+            }
+
+            if (data.validation.warnings.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+                        data.validation.warnings.forEach { warningMsg ->
+                            CertQInfoPanel(
+                                title = "Clinical / Administrative Notice",
+                                body = warningMsg,
+                                tone = InfoPanelTone.WARNING,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1688,7 +2084,7 @@ private fun ReviewPayloadRows(payload: CertificatePayload) {
             ContextRow("Clinical Findings", payload.clinicalFindings)
             ContextRow("Rest Start Date", payload.restStartDate)
             ContextRow("Rest End Date", payload.restEndDate)
-            payload.calculatedRestDays()?.let { ContextRow("Calculated Rest Duration", "$it day(s)") }
+            payload.calculatedRestDays()?.let { ContextRow("Calculated Rest Duration", NumberToWordsFormatter.formatDays(it)) }
             if (payload.additionalRemarks.isNotBlank()) ContextRow("Remarks", payload.additionalRemarks)
         }
         is MedicalFitnessPayload -> {
@@ -1711,7 +2107,7 @@ private fun ReviewPayloadRows(payload: CertificatePayload) {
             ContextRow("Original Leave", "${payload.originalLeaveStartDate} to ${payload.originalLeaveEndDate}")
             ContextRow("Extension Exam Date", payload.extensionExaminationDate)
             ContextRow("Extended Leave", "${payload.extendedLeaveStartDate} to ${payload.extendedLeaveEndDate}")
-            payload.calculatedExtendedDays()?.let { ContextRow("Calculated Extension", "$it day(s)") }
+            payload.calculatedExtendedDays()?.let { ContextRow("Calculated Extension", NumberToWordsFormatter.formatDays(it)) }
             ContextRow("Reason", payload.extensionReason)
             if (payload.additionalRemarks.isNotBlank()) ContextRow("Remarks", payload.additionalRemarks)
         }
@@ -1732,7 +2128,7 @@ private fun ReviewPayloadRows(payload: CertificatePayload) {
         is MedicalAttendancePayload -> {
             ContextRow("Attendance Start", payload.attendanceStartDate)
             if (payload.attendanceEndDate.isNotBlank()) ContextRow("Attendance End", payload.attendanceEndDate)
-            payload.calculatedAttendanceDays()?.let { ContextRow("Calculated Span", "$it day(s)") }
+            payload.calculatedAttendanceDays()?.let { ContextRow("Calculated Span", NumberToWordsFormatter.formatDays(it)) }
             ContextRow("Purpose", payload.attendancePurpose)
             if (payload.attendanceDetails.isNotBlank()) ContextRow("Details", payload.attendanceDetails)
             if (payload.additionalRemarks.isNotBlank()) ContextRow("Remarks", payload.additionalRemarks)
@@ -1751,7 +2147,7 @@ private fun ReviewPayloadRows(payload: CertificatePayload) {
             if (payload.classOrCourse.isNotBlank()) ContextRow("Class / Course", payload.classOrCourse)
             ContextRow("Examination Date", payload.examinationDate)
             if (payload.absenceStartDate.isNotBlank()) ContextRow("Absence Period", "${payload.absenceStartDate} to ${payload.absenceEndDate}")
-            payload.calculatedAbsenceDays()?.let { ContextRow("Calculated Absence", "$it day(s)") }
+            payload.calculatedAbsenceDays()?.let { ContextRow("Calculated Absence", NumberToWordsFormatter.formatDays(it)) }
             ContextRow("Assessment", payload.medicalAssessment)
             if (payload.additionalRemarks.isNotBlank()) ContextRow("Remarks", payload.additionalRemarks)
         }

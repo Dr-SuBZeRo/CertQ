@@ -4,6 +4,7 @@ import com.certq.core.data.local.entity.DepartmentEntity
 import com.certq.core.data.local.entity.DoctorEntity
 import com.certq.core.data.local.entity.InstituteEntity
 import com.certq.core.data.local.entity.PatientEntity
+import org.json.JSONArray
 import org.json.JSONObject
 
 enum class CertificateLifecycleStatus(val label: String) {
@@ -256,6 +257,8 @@ data class IssuanceConfigSnapshot(
     val signatureAssetSnapshotPath: String? = null,
     val logoAssetSnapshotPath: String? = null,
     val headerAssetSnapshotPath: String? = null,
+    val addressee: String? = null,
+    val keyFacts: List<Pair<String, String>> = emptyList(),
 ) {
     fun toJson(): String = JSONObject().apply {
         put("allocatedNumber", allocatedNumber)
@@ -267,6 +270,15 @@ data class IssuanceConfigSnapshot(
         put("signatureAssetSnapshotPath", signatureAssetSnapshotPath ?: "")
         put("logoAssetSnapshotPath", logoAssetSnapshotPath ?: "")
         put("headerAssetSnapshotPath", headerAssetSnapshotPath ?: "")
+        put("addressee", addressee ?: "")
+        val factsArray = JSONArray()
+        keyFacts.forEach { (label, value) ->
+            factsArray.put(JSONObject().apply {
+                put("label", label)
+                put("value", value)
+            })
+        }
+        put("keyFacts", factsArray)
     }.toString()
 
     companion object {
@@ -274,6 +286,17 @@ data class IssuanceConfigSnapshot(
             if (json.isNullOrBlank()) return null
             return runCatching {
                 val o = JSONObject(json)
+                val factsArray = o.optJSONArray("keyFacts")
+                val facts = if (factsArray != null) {
+                    (0 until factsArray.length()).mapNotNull { idx ->
+                        val item = factsArray.optJSONObject(idx) ?: return@mapNotNull null
+                        val l = item.optString("label").trim()
+                        val v = item.optString("value").trim()
+                        if (l.isNotEmpty() && v.isNotEmpty()) l to v else null
+                    }
+                } else {
+                    emptyList()
+                }
                 IssuanceConfigSnapshot(
                     allocatedNumber = o.optString("allocatedNumber"),
                     prefix = o.optString("prefix", "CERTQ"),
@@ -284,6 +307,8 @@ data class IssuanceConfigSnapshot(
                     signatureAssetSnapshotPath = o.optString("signatureAssetSnapshotPath").ifBlank { null },
                     logoAssetSnapshotPath = o.optString("logoAssetSnapshotPath").ifBlank { null },
                     headerAssetSnapshotPath = o.optString("headerAssetSnapshotPath").ifBlank { null },
+                    addressee = o.optString("addressee").ifBlank { null },
+                    keyFacts = facts,
                 )
             }.getOrNull()
         }

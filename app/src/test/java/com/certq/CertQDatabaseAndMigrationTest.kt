@@ -270,6 +270,7 @@ class CertQDatabaseAndMigrationTest {
                 CertQMigrations.MIGRATION_2_3,
                 CertQMigrations.MIGRATION_3_4,
                 CertQMigrations.MIGRATION_4_5,
+                CertQMigrations.MIGRATION_5_6,
             )
             .allowMainThreadQueries()
             .build()
@@ -283,6 +284,10 @@ class CertQDatabaseAndMigrationTest {
             assertNotNull(cert)
             assertEquals("CERTQ-V1", cert?.certificateNumber)
             assertTrue(cert?.status == "ISSUED")
+            assertEquals(false, cert?.includeDiagnosis)
+            assertEquals(false, cert?.doctorReviewConfirmed)
+            assertEquals(null, cert?.templateId)
+            assertEquals(null, cert?.templateVersion)
         }
 
         migratedDb.close()

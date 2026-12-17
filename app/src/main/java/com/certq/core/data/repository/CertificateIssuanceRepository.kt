@@ -22,6 +22,8 @@ import com.certq.core.domain.model.DepartmentSnapshot
 import com.certq.core.domain.model.DoctorSnapshot
 import com.certq.core.domain.model.InstituteSnapshot
 import com.certq.core.domain.model.IssuanceConfigSnapshot
+import com.certq.core.domain.model.MedicalLeaveExtensionPayload
+import com.certq.core.domain.model.MedicalLeavePayload
 import com.certq.core.domain.model.PatientSnapshot
 import com.certq.core.domain.model.PdfPaperSize
 import com.certq.core.domain.model.defaultPayloadFor
@@ -211,8 +213,20 @@ class CertificateIssuanceRepository @Inject constructor(
             val instituteSnap = InstituteSnapshot.fromEntity(institute)
             val departmentSnap = department?.let { DepartmentSnapshot.fromEntity(it) }
 
+            val cumulativeDays = if (payload is MedicalLeaveExtensionPayload) {
+                computeCumulativeLeaveDays(payload)
+            } else {
+                null
+            }
+            val wordingResult = CertificateWordingRenderer.renderResult(
+                payload = payload,
+                patient = patientSnap,
+                institute = instituteSnap,
+                doctor = doctorSnap,
+                cumulativeLeaveDays = cumulativeDays,
+            )
             val renderedWording = customWording?.trim()?.takeIf { it.isNotEmpty() }
-                ?: CertificateWordingRenderer.render(payload, patientSnap, instituteSnap, doctorSnap)
+                ?: wordingResult.fullWording
 
             val issueYear = Instant.ofEpochMilli(nowMillis)
                 .atZone(ZoneId.systemDefault())
@@ -248,6 +262,8 @@ class CertificateIssuanceRepository @Inject constructor(
                         signatureAssetSnapshotPath = sigAssetSnap,
                         logoAssetSnapshotPath = logoAssetSnap,
                         headerAssetSnapshotPath = headerAssetSnap,
+                        addressee = wordingResult.addressee,
+                        keyFacts = wordingResult.keyFacts,
                     )
 
                     pdfGenerator.generateToFile(
@@ -283,6 +299,10 @@ class CertificateIssuanceRepository @Inject constructor(
                         departmentSnapshotJson = departmentSnap?.toJson(),
                         patientSnapshotJson = patientSnap.toJson(),
                         configSnapshotJson = configSnap.toJson(),
+                        templateId = wordingResult.templateId,
+                        templateVersion = wordingResult.templateVersion,
+                        includeDiagnosis = payload.includeDiagnosis,
+                        doctorReviewConfirmed = doctorConfirmed,
                         wordingText = renderedWording,
                         paperSize = paperSize.id,
                         pdfPath = finalFile.absolutePath,
@@ -467,6 +487,56 @@ class CertificateIssuanceRepository @Inject constructor(
             ),
             outputFile = exportFile,
         ).getOrThrow()
+    }
+
+    private suspend fun computeCumulativeLeaveDays(payload: MedicalLeaveExtensionPayload): Long? {
+        val ranges = mutableListOf<Pair<java.time.LocalDate, java.time.LocalDate>>()
+        fun addRange(startIso: String, endIso: String) {
+            val s = runCatching { java.time.LocalDate.parse(startIso.trim()) }.getOrNull() ?: return
+            val e = runCatching { java.time.LocalDate.parse(endIso.trim()) }.getOrNull() ?: return
+            if (!e.isBefore(s)) ranges += s to e
+        }
+        addRange(payload.extendedLeaveStartDate, payload.extendedLeaveEndDate)
+        var currentId = payload.originalCertificateId
+        val visited = mutableSetOf<Long>()
+        var hops = 0
+        while (currentId != null && currentId > 0L && visited.add(currentId) && hops < 10) {
+            hops++
+            val parent = certificateDao.getById(currentId) ?: break
+            val pType = parseCertificateType(parent.certificateType) ?: break
+            val pPayload = CertificatePayloadCodec.deserialize(pType, parent.payloadJson).getOrNull()
+            when (pPayload) {
+                is MedicalLeavePayload -> {
+                    addRange(pPayload.restStartDate, pPayload.restEndDate)
+                    currentId = null
+                }
+                is MedicalLeaveExtensionPayload -> {
+                    addRange(pPayload.extendedLeaveStartDate, pPayload.extendedLeaveEndDate)
+                    currentId = pPayload.originalCertificateId
+                }
+                else -> currentId = null
+            }
+        }
+        if (ranges.isEmpty() && payload.originalLeaveStartDate.isNotBlank() && payload.originalLeaveEndDate.isNotBlank()) {
+            addRange(payload.originalLeaveStartDate, payload.originalLeaveEndDate)
+        }
+        if (ranges.isEmpty()) return null
+        val sorted = ranges.sortedBy { it.first }
+        var total = 0L
+        var curStart = sorted[0].first
+        var curEnd = sorted[0].second
+        for (i in 1 until sorted.size) {
+            val (s, e) = sorted[i]
+            if (!s.isAfter(curEnd.plusDays(1))) {
+                if (e.isAfter(curEnd)) curEnd = e
+            } else {
+                total += java.time.temporal.ChronoUnit.DAYS.between(curStart, curEnd) + 1L
+                curStart = s
+                curEnd = e
+            }
+        }
+        total += java.time.temporal.ChronoUnit.DAYS.between(curStart, curEnd) + 1L
+        return total
     }
 
     private fun snapshotAssetFile(sourcePath: String?, targetDir: File, prefix: String): String? {

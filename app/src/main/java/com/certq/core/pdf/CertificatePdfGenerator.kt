@@ -12,7 +12,9 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import com.certq.core.domain.model.CertificatePayload
+import com.certq.core.domain.model.CertificateTemplateRegistry
 import com.certq.core.domain.model.CertificateType
+import com.certq.core.domain.model.CertificateWordingRenderer
 import com.certq.core.domain.model.DepartmentSnapshot
 import com.certq.core.domain.model.DoctorSnapshot
 import com.certq.core.domain.model.InstituteSnapshot
@@ -111,7 +113,7 @@ class CertificatePdfGenerator(
         val width = request.paperSize.widthPt
         val height = request.paperSize.heightPt
         val marginX = if (request.paperSize == PdfPaperSize.A5) 26f else 42f
-        val marginY = if (request.paperSize == PdfPaperSize.A5) 24f else 36f
+        val marginY = if (request.paperSize == PdfPaperSize.A5) 24f else 30f
         val contentWidth = (width - marginX * 2f).toInt().coerceAtLeast(100)
         val footerReservedHeight = 24f
         val bottomLimit = height - marginY - footerReservedHeight
@@ -211,33 +213,60 @@ class CertificatePdfGenerator(
         )
 
         // 2. Formal Certificate Heading + Certificate Number
-        val formalTitle = when (request.certificateType) {
-            CertificateType.MEDICAL_LEAVE -> "MEDICAL CERTIFICATE FOR LEAVE"
-            else -> request.certificateType.displayName.uppercase(Locale.ENGLISH)
-        }
+        val formalTitle = CertificateTemplateRegistry.getTemplate(request.certificateType).title
         val titleLayout = buildLayout(formalTitle, docTitlePaint, contentWidth, Layout.Alignment.ALIGN_CENTER)
         val certNoLayout = buildLayout("Certificate No.: ${request.certificateNumber}", certNoPaint, contentWidth, Layout.Alignment.ALIGN_CENTER)
-        ensureSpace(titleLayout.height + certNoLayout.height + 18f)
+        ensureSpace(titleLayout.height + certNoLayout.height + 10f)
         if (writer != null) {
             canvas.save()
             canvas.translate(marginX, y)
             titleLayout.draw(canvas)
             canvas.restore()
         }
-        y += titleLayout.height + 4f
+        y += titleLayout.height + 2f
         if (writer != null) {
             canvas.save()
             canvas.translate(marginX, y)
             certNoLayout.draw(canvas)
             canvas.restore()
         }
-        y += certNoLayout.height + 10f
+        y += certNoLayout.height + 6f
         if (writer != null) {
             canvas.drawLine(marginX, y, width - marginX, y, linePaint)
         }
-        y += 16f
+        y += 8f
 
-        // 3. Coherent First-Person Certification Statement (central content; no duplicated tables)
+        // 2b. Addressee (when provided) & Concise Patient Details
+        val addresseeText = request.config.addressee?.trim()?.takeIf { it.isNotEmpty() }
+            ?: request.payload?.addressee?.trim()?.takeIf { it.isNotEmpty() }
+        if (addresseeText != null) {
+            val addrLayout = buildLayout("To: $addresseeText", supportingBoldPaint, contentWidth)
+            ensureSpace(addrLayout.height + 8f)
+            if (writer != null) {
+                canvas.save()
+                canvas.translate(marginX, y)
+                addrLayout.draw(canvas)
+                canvas.restore()
+            }
+            y += addrLayout.height + 8f
+        }
+
+        val patientMetaParts = buildList {
+            add("Patient: ${request.patient.title} ${request.patient.fullName}".trim())
+            if (request.patient.dobOrAge.isNotBlank()) add(request.patient.dobOrAge)
+            request.patient.gender?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }.joinToString("  ·  ")
+        val patientLineLayout = buildLayout(patientMetaParts, supportingPaint, contentWidth)
+        ensureSpace(patientLineLayout.height + 10f)
+        if (writer != null) {
+            canvas.save()
+            canvas.translate(marginX, y)
+            patientLineLayout.draw(canvas)
+            canvas.restore()
+        }
+        y += patientLineLayout.height + 4f
+
+        // 3. Coherent Certification Statement (central content)
         val paragraphs = request.wordingText.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }
         paragraphs.forEach { para ->
             drawWrappedLines(
@@ -252,10 +281,32 @@ class CertificatePdfGenerator(
                 setY = { y = it },
                 onNewPage = { startNewPage() },
             )
-            y += 10f
+            y += 4f
         }
 
-        y += 6f
+        // 3b. Certificate-specific Key Facts Strip (concise summary)
+        val facts = request.config.keyFacts.ifEmpty {
+            request.payload?.let { p ->
+                CertificateWordingRenderer.renderResult(
+                    payload = p,
+                    patient = request.patient,
+                    institute = request.institute,
+                    doctor = request.doctor,
+                ).keyFacts
+            } ?: emptyList()
+        }
+        if (facts.isNotEmpty()) {
+            val factsText = facts.joinToString("  |  ") { "${it.first}: ${it.second}" }
+            val factsLayout = buildLayout(factsText, supportingPaint, contentWidth)
+            ensureSpace(factsLayout.height + 6f)
+            if (writer != null) {
+                canvas.save()
+                canvas.translate(marginX, y)
+                factsLayout.draw(canvas)
+                canvas.restore()
+            }
+            y += factsLayout.height + 4f
+        }
 
         // 4. Dedicated Identification Marks Section
         val marksHeadingLayout = buildLayout("Identification Marks:", sectionHeadingPaint, contentWidth)
@@ -273,10 +324,10 @@ class CertificatePdfGenerator(
             marksBodyLayout.draw(canvas)
             canvas.restore()
         }
-        y += marksHeadingLayout.height + marksBodyLayout.height + 18f
+        y += marksHeadingLayout.height + marksBodyLayout.height + 6f
 
         // 5. Doctor Signature, Credentials, Date/Place & Seal Block
-        val issueDateStr = SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(Date(request.issuedAtMillis))
+        val issueDateStr = SimpleDateFormat("dd MMMM yyyy", Locale.ENGLISH).format(Date(request.issuedAtMillis))
         val doctorLines = buildList {
             add(request.doctor.fullName)
             add(request.doctor.qualification)
@@ -287,8 +338,8 @@ class CertificatePdfGenerator(
         val rightColWDoctor = (contentWidth * 0.52f).toInt()
         val doctorLayout = buildLayout(doctorLines, supportingPaint, rightColWDoctor)
         val sigTitleLayout = buildLayout("Signature of the Registered Medical Practitioner", supportingBoldPaint, rightColWDoctor)
-        val sigAreaHeight = 48f * scale
-        val sigBlockHeight = sigTitleLayout.height + sigAreaHeight + doctorLayout.height + 16f
+        val sigAreaHeight = 30f * scale
+        val sigBlockHeight = sigTitleLayout.height + sigAreaHeight + doctorLayout.height + 8f
 
         if (y + sigBlockHeight > bottomLimit) {
             startNewPage("Signature")
@@ -309,7 +360,7 @@ class CertificatePdfGenerator(
         }
 
         // Anchor signature cleanly near the bottom of the page when space permits
-        val anchoredY = maxOf(y + 12f, bottomLimit - sigBlockHeight - 8f)
+        val anchoredY = maxOf(y + 6f, bottomLimit - sigBlockHeight - 4f)
         if (writer != null) {
             drawSignatureAndSealBlock(
                 canvas = canvas,

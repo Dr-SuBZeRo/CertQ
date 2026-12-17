@@ -41,6 +41,7 @@ object AppModule {
             CertQMigrations.MIGRATION_2_3,
             CertQMigrations.MIGRATION_3_4,
             CertQMigrations.MIGRATION_4_5,
+            CertQMigrations.MIGRATION_5_6,
         ).build()
     }
 

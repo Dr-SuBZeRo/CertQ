@@ -156,7 +156,12 @@ class CertificateDraftRepository @Inject constructor(
         }
 
     fun observeIssuedForPatient(patientId: Long): Flow<List<CertificateEntity>> =
-        certificateDao.observeIssuedForPatient(patientId)
+        certificateDao.observeIssuedForPatient(patientId).map { list ->
+            list.filter { entity ->
+                val type = parseCertificateType(entity.certificateType)
+                type == CertificateType.MEDICAL_LEAVE || type == CertificateType.MEDICAL_LEAVE_EXTENSION
+            }
+        }
 
     suspend fun createDraft(
         certificateType: CertificateType,

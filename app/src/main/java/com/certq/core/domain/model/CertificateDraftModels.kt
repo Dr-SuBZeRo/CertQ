@@ -172,6 +172,11 @@ data class MedicalLeaveExtensionPayload(
     val extendedLeaveEndDate: String = "",
     val extensionReason: String = "",
     val additionalRemarks: String = "",
+    val gapOrOverlapAcknowledged: Boolean = false,
+    val acknowledgedParentLeaveEndDate: String = "",
+    val acknowledgedExtendedStartDate: String = "",
+    val acknowledgedExtendedEndDate: String = "",
+    val extensionStartEditedByDoctor: Boolean = false,
     override val includeDiagnosis: Boolean = false,
     override val addressee: String = "",
     override val pronounChoice: PronounChoice = PronounChoice.NEUTRAL,
@@ -179,6 +184,12 @@ data class MedicalLeaveExtensionPayload(
     override val type: CertificateType get() = CertificateType.MEDICAL_LEAVE_EXTENSION
 
     fun calculatedExtendedDays(): Long? = inclusiveDaysBetween(extendedLeaveStartDate, extendedLeaveEndDate)
+
+    fun isGapOrOverlapAcknowledgedForCurrentDates(): Boolean =
+        gapOrOverlapAcknowledged &&
+            acknowledgedParentLeaveEndDate == originalLeaveEndDate.trim() &&
+            acknowledgedExtendedStartDate == extendedLeaveStartDate.trim() &&
+            acknowledgedExtendedEndDate == extendedLeaveEndDate.trim()
 }
 
 data class GeneralMedicalPayload(
@@ -313,6 +324,20 @@ fun inclusiveDaysBetween(startIso: String, endIso: String): Long? {
     return ChronoUnit.DAYS.between(start, end) + 1L
 }
 
+fun suggestNextDayIso(endIso: String): String? {
+    val end = runCatching { LocalDate.parse(endIso.trim(), DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull() ?: return null
+    return end.plusDays(1L).format(DateTimeFormatter.ISO_LOCAL_DATE)
+}
+
+fun extractLeaveDatesFromPayload(type: CertificateType, payloadJson: String): Pair<String, String>? {
+    val payload = CertificatePayloadCodec.deserialize(type, payloadJson).getOrNull() ?: return null
+    return when (payload) {
+        is MedicalLeavePayload -> payload.restStartDate to payload.restEndDate
+        is MedicalLeaveExtensionPayload -> payload.extendedLeaveStartDate to payload.extendedLeaveEndDate
+        else -> null
+    }
+}
+
 object CertificatePayloadCodec {
     private const val KEY_TYPE = "type"
 
@@ -366,6 +391,11 @@ object CertificatePayloadCodec {
                 obj.put("extendedLeaveEndDate", payload.extendedLeaveEndDate)
                 obj.put("extensionReason", payload.extensionReason)
                 obj.put("additionalRemarks", payload.additionalRemarks)
+                obj.put("gapOrOverlapAcknowledged", payload.gapOrOverlapAcknowledged)
+                obj.put("acknowledgedParentLeaveEndDate", payload.acknowledgedParentLeaveEndDate)
+                obj.put("acknowledgedExtendedStartDate", payload.acknowledgedExtendedStartDate)
+                obj.put("acknowledgedExtendedEndDate", payload.acknowledgedExtendedEndDate)
+                obj.put("extensionStartEditedByDoctor", payload.extensionStartEditedByDoctor)
             }
             is GeneralMedicalPayload -> {
                 obj.put("examinationDate", payload.examinationDate)
@@ -490,6 +520,11 @@ object CertificatePayloadCodec {
                 extendedLeaveEndDate = obj.optString("extendedLeaveEndDate"),
                 extensionReason = obj.optString("extensionReason"),
                 additionalRemarks = obj.optString("additionalRemarks"),
+                gapOrOverlapAcknowledged = obj.optBoolean("gapOrOverlapAcknowledged", false),
+                acknowledgedParentLeaveEndDate = obj.optString("acknowledgedParentLeaveEndDate"),
+                acknowledgedExtendedStartDate = obj.optString("acknowledgedExtendedStartDate"),
+                acknowledgedExtendedEndDate = obj.optString("acknowledgedExtendedEndDate"),
+                extensionStartEditedByDoctor = obj.optBoolean("extensionStartEditedByDoctor", false),
                 includeDiagnosis = includeDiagnosis,
                 addressee = addressee,
                 pronounChoice = pronounChoice,

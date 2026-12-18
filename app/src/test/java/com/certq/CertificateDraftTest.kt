@@ -213,7 +213,7 @@ class CertificateDraftTest {
         )
         assertFalse(invalidExtension.isValid)
         assertNotNull(invalidExtension.errorFor("originalCertificateReference"))
-        assertNotNull(invalidExtension.errorFor("extendedLeaveStartDate"))
+        assertNotNull(invalidExtension.errorFor("gapOrOverlapAcknowledged"))
         assertNotNull(invalidExtension.errorFor("extendedLeaveEndDate"))
         assertNotNull(invalidExtension.errorFor("extensionReason"))
     }

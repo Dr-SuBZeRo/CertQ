@@ -13,11 +13,19 @@ import com.certq.core.domain.model.MedicalLeaveExtensionPayload
 import com.certq.core.domain.model.MedicalLeavePayload
 import com.certq.core.domain.model.SchoolCollegeMedicalPayload
 import com.certq.core.domain.model.SchoolMedicalPurpose
+import com.certq.core.domain.model.TravelDecision
 import com.certq.core.domain.model.TravelFitnessPayload
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+
+enum class ExtensionTimingStatus {
+    CONSECUTIVE,
+    GAP,
+    OVERLAP,
+    UNKNOWN,
+}
 
 data class CertificateValidationResult(
     val associationError: String? = null,
@@ -153,7 +161,17 @@ object CertificateValidator {
         if (p.validUntil.trim().isNotEmpty()) {
             parseDate(p.validUntil, "validUntil", "Use YYYY-MM-DD date format.", errors)
         }
-        checkMaxLength(p.remarksOrRestrictions, "remarksOrRestrictions", MAX_LONG_TEXT, errors)
+        if (p.fitnessDecision == FitnessDecision.FIT_WITH_RESTRICTIONS) {
+            requireText(
+                p.remarksOrRestrictions,
+                "remarksOrRestrictions",
+                "Restrictions or explanation is required when Fit with Restrictions is selected.",
+                MAX_LONG_TEXT,
+                errors,
+            )
+        } else {
+            checkMaxLength(p.remarksOrRestrictions, "remarksOrRestrictions", MAX_LONG_TEXT, errors)
+        }
     }
 
     private fun validateJobJoining(
@@ -178,7 +196,17 @@ object CertificateValidator {
         checkMaxLength(p.jobNature, "jobNature", MAX_SHORT_TEXT, errors)
         checkMaxLength(p.basicExamination, "basicExamination", MAX_LONG_TEXT, errors)
         checkMaxLength(p.doctorOpinion, "doctorOpinion", MAX_LONG_TEXT, errors)
-        checkMaxLength(p.remarksOrRestrictions, "remarksOrRestrictions", MAX_LONG_TEXT, errors)
+        if (p.fitnessDecision == FitnessDecision.FIT_WITH_RESTRICTIONS) {
+            requireText(
+                p.remarksOrRestrictions,
+                "remarksOrRestrictions",
+                "Restrictions or explanation is required when Fit with Restrictions is selected.",
+                MAX_LONG_TEXT,
+                errors,
+            )
+        } else {
+            checkMaxLength(p.remarksOrRestrictions, "remarksOrRestrictions", MAX_LONG_TEXT, errors)
+        }
     }
 
     private fun validateLeaveExtension(
@@ -211,8 +239,20 @@ object CertificateValidator {
         if (extStart != null && extEnd != null && extEnd.isBefore(extStart)) {
             errors["extendedLeaveEndDate"] = "Extended leave end date cannot precede start date."
         }
-        if (origEnd != null && extStart != null && extStart.isBefore(origEnd)) {
-            errors["extendedLeaveStartDate"] = "Extended leave start date cannot precede original leave end date."
+        when (analyzeExtensionTiming(origEnd, extStart)) {
+            ExtensionTimingStatus.GAP -> {
+                warnings += "There is a gap between the previous leave end date (${p.originalLeaveEndDate}) and the proposed extension start date (${p.extendedLeaveStartDate}). Explicit doctor acknowledgement is required."
+                if (!p.isGapOrOverlapAcknowledgedForCurrentDates()) {
+                    errors["gapOrOverlapAcknowledged"] = "Please acknowledge the gap between the previous leave and the extension before proceeding."
+                }
+            }
+            ExtensionTimingStatus.OVERLAP -> {
+                warnings += "The proposed extension start date (${p.extendedLeaveStartDate}) overlaps with the previous leave period ending ${p.originalLeaveEndDate}. Explicit doctor acknowledgement is required."
+                if (!p.isGapOrOverlapAcknowledgedForCurrentDates()) {
+                    errors["gapOrOverlapAcknowledged"] = "Please acknowledge the overlapping leave dates before proceeding."
+                }
+            }
+            ExtensionTimingStatus.CONSECUTIVE, ExtensionTimingStatus.UNKNOWN -> Unit
         }
         requireText(p.extensionReason, "extensionReason", "Reason for extension is required.", MAX_LONG_TEXT, errors)
         val extDays = p.calculatedExtendedDays()
@@ -377,8 +417,34 @@ object CertificateValidator {
         checkMaxLength(p.gestationWeeks, "gestationWeeks", 40, errors)
         checkMaxLength(p.specialAssistance, "specialAssistance", MAX_SHORT_TEXT, errors)
         requireText(p.fitnessAssessment, "fitnessAssessment", "Fitness assessment is required.", MAX_LONG_TEXT, errors)
-        checkMaxLength(p.travelRestrictions, "travelRestrictions", MAX_LONG_TEXT, errors)
+        if (p.travelDecision == TravelDecision.FIT_WITH_PRECAUTIONS) {
+            requireText(
+                p.travelRestrictions,
+                "travelRestrictions",
+                "Travel precautions are required when Fit to Travel with Precautions is selected.",
+                MAX_LONG_TEXT,
+                errors,
+            )
+        } else {
+            checkMaxLength(p.travelRestrictions, "travelRestrictions", MAX_LONG_TEXT, errors)
+        }
         checkMaxLength(p.additionalRemarks, "additionalRemarks", MAX_LONG_TEXT, errors)
+    }
+
+    fun analyzeExtensionTiming(originalEndIso: String, extendedStartIso: String): ExtensionTimingStatus {
+        val origEnd = runCatching { LocalDate.parse(originalEndIso.trim(), DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
+        val extStart = runCatching { LocalDate.parse(extendedStartIso.trim(), DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
+        return analyzeExtensionTiming(origEnd, extStart)
+    }
+
+    private fun analyzeExtensionTiming(origEnd: LocalDate?, extStart: LocalDate?): ExtensionTimingStatus {
+        if (origEnd == null || extStart == null) return ExtensionTimingStatus.UNKNOWN
+        val expectedNextDay = origEnd.plusDays(1L)
+        return when {
+            extStart == expectedNextDay -> ExtensionTimingStatus.CONSECUTIVE
+            extStart.isAfter(expectedNextDay) -> ExtensionTimingStatus.GAP
+            else -> ExtensionTimingStatus.OVERLAP
+        }
     }
 
     private fun validateSchoolCollege(

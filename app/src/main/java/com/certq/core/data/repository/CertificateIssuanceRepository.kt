@@ -208,6 +208,14 @@ class CertificateIssuanceRepository @Inject constructor(
                     ?: "Certificate draft contains validation errors."
             }
 
+            if (payload is MedicalLeaveExtensionPayload && payload.originalCertificateId != null) {
+                validateExtensionParentChain(
+                    draftId = draftId,
+                    patientId = patient.id,
+                    parentId = payload.originalCertificateId,
+                )
+            }
+
             val patientSnap = PatientSnapshot.fromEntity(patient)
             val doctorSnap = DoctorSnapshot.fromEntity(doctor)
             val instituteSnap = InstituteSnapshot.fromEntity(institute)
@@ -487,6 +495,42 @@ class CertificateIssuanceRepository @Inject constructor(
             ),
             outputFile = exportFile,
         ).getOrThrow()
+    }
+
+    private suspend fun validateExtensionParentChain(
+        draftId: Long,
+        patientId: Long,
+        parentId: Long,
+    ) {
+        require(parentId != draftId) { "A certificate cannot reference itself as its original leave parent." }
+        val parent = certificateDao.getById(parentId)
+            ?: throw IllegalStateException("Selected original certificate was not found.")
+        require(parent.patientId == patientId) {
+            "Selected original certificate belongs to a different patient."
+        }
+        require(parent.status == CertificateLifecycleStatus.ISSUED.name) {
+            "Only currently issued Medical Leave or Medical Leave Extension certificates can be extended."
+        }
+        val parentType = parseCertificateType(parent.certificateType)
+        require(
+            parentType == CertificateType.MEDICAL_LEAVE ||
+                parentType == CertificateType.MEDICAL_LEAVE_EXTENSION,
+        ) {
+            "Selected original certificate is not a Medical Leave or Medical Leave Extension certificate."
+        }
+        // Guard against circular or excessively deep parent chains
+        val visited = mutableSetOf(draftId, parentId)
+        var current = parent
+        var hops = 0
+        while (hops < 10) {
+            hops++
+            val pType = parseCertificateType(current.certificateType) ?: break
+            val pPayload = CertificatePayloadCodec.deserialize(pType, current.payloadJson).getOrNull()
+            val nextId = if (pPayload is MedicalLeaveExtensionPayload) pPayload.originalCertificateId else null
+            if (nextId == null || nextId <= 0L) break
+            require(visited.add(nextId)) { "Circular reference detected in medical leave extension chain." }
+            current = certificateDao.getById(nextId) ?: break
+        }
     }
 
     private suspend fun computeCumulativeLeaveDays(payload: MedicalLeaveExtensionPayload): Long? {

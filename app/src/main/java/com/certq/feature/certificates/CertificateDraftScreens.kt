@@ -94,6 +94,11 @@ import com.certq.core.domain.model.NumberToWordsFormatter
 import com.certq.core.domain.model.PronounChoice
 import com.certq.core.domain.model.SchoolMedicalPurpose
 import com.certq.core.domain.model.TravelDecision
+import com.certq.core.domain.model.extractLeaveDatesFromPayload
+import com.certq.core.domain.model.parseCertificateType
+import com.certq.core.domain.model.suggestNextDayIso
+import com.certq.core.domain.validation.CertificateValidator
+import com.certq.core.domain.validation.ExtensionTimingStatus
 import com.certq.core.domain.model.CertificatePayload
 import com.certq.core.domain.model.CertificateType
 import com.certq.core.domain.model.CertificateWordingRenderer
@@ -718,7 +723,11 @@ private fun MedicalFitnessFormFields(
         CertQFormTextField(
             value = payload.remarksOrRestrictions,
             onValueChange = { onChange(payload.copy(remarksOrRestrictions = it)) },
-            label = "Remarks or Restrictions (Optional)",
+            label = if (payload.fitnessDecision == FitnessDecision.FIT_WITH_RESTRICTIONS) {
+                "Restrictions / Explanation *"
+            } else {
+                "Remarks or Restrictions (Optional)"
+            },
             errorMessage = errors.errorFor("remarksOrRestrictions"),
             singleLine = false,
             minLines = 2,
@@ -797,7 +806,11 @@ private fun JobJoiningFormFields(
         CertQFormTextField(
             value = payload.remarksOrRestrictions,
             onValueChange = { onChange(payload.copy(remarksOrRestrictions = it)) },
-            label = "Restrictions or Remarks (Optional)",
+            label = if (payload.fitnessDecision == FitnessDecision.FIT_WITH_RESTRICTIONS) {
+                "Restrictions / Explanation *"
+            } else {
+                "Restrictions or Remarks (Optional)"
+            },
             errorMessage = errors.errorFor("remarksOrRestrictions"),
             singleLine = false,
             minLines = 2,
@@ -815,20 +828,28 @@ private fun LeaveExtensionFormFields(
     onChange: (MedicalLeaveExtensionPayload) -> Unit,
 ) {
     var certMenuExpanded by remember { mutableStateOf(false) }
+    val eligibleParents = remember(issuedCandidates) {
+        issuedCandidates.filter { cert ->
+            val t = parseCertificateType(cert.certificateType)
+            cert.status == "ISSUED" &&
+                (t == CertificateType.MEDICAL_LEAVE || t == CertificateType.MEDICAL_LEAVE_EXTENSION)
+        }
+    }
+    val isLinkedToIssued = payload.originalCertificateId != null && payload.originalCertificateId > 0L
 
     Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
         Text("Original Certificate & Extension", style = MaterialTheme.typography.titleLarge)
-        if (issuedCandidates.isNotEmpty()) {
+        if (eligibleParents.isNotEmpty()) {
             ExposedDropdownMenuBox(
                 expanded = certMenuExpanded,
                 onExpandedChange = { certMenuExpanded = !certMenuExpanded },
             ) {
                 OutlinedTextField(
-                    value = issuedCandidates.firstOrNull { it.id == payload.originalCertificateId }
-                        ?.certificateNumber ?: "Select issued certificate (optional)",
+                    value = eligibleParents.firstOrNull { it.id == payload.originalCertificateId }
+                        ?.certificateNumber ?: "Select issued Medical Leave / Extension",
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Link Issued Certificate") },
+                    label = { Text("Link Issued Parent Certificate") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = certMenuExpanded) },
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier
@@ -839,14 +860,33 @@ private fun LeaveExtensionFormFields(
                     expanded = certMenuExpanded,
                     onDismissRequest = { certMenuExpanded = false },
                 ) {
-                    issuedCandidates.forEach { cert ->
+                    eligibleParents.forEach { cert ->
                         DropdownMenuItem(
                             text = { Text(cert.certificateNumber ?: "Certificate #${cert.id}") },
                             onClick = {
+                                val pType = parseCertificateType(cert.certificateType)
+                                val dates = pType?.let { extractLeaveDatesFromPayload(it, cert.payloadJson) }
+                                val origStart = dates?.first ?: payload.originalLeaveStartDate
+                                val origEnd = dates?.second ?: payload.originalLeaveEndDate
+                                val suggestedStart = suggestNextDayIso(origEnd)
+                                val parentChanged = payload.originalCertificateId != cert.id
+                                val nextStart = if (suggestedStart != null && (parentChanged || !payload.extensionStartEditedByDoctor || payload.extendedLeaveStartDate.isBlank())) {
+                                    suggestedStart
+                                } else {
+                                    payload.extendedLeaveStartDate
+                                }
                                 onChange(
                                     payload.copy(
                                         originalCertificateId = cert.id,
                                         originalCertificateReference = cert.certificateNumber ?: "Certificate #${cert.id}",
+                                        originalLeaveStartDate = origStart,
+                                        originalLeaveEndDate = origEnd,
+                                        extendedLeaveStartDate = nextStart,
+                                        extensionStartEditedByDoctor = if (parentChanged) false else payload.extensionStartEditedByDoctor,
+                                        gapOrOverlapAcknowledged = false,
+                                        acknowledgedParentLeaveEndDate = "",
+                                        acknowledgedExtendedStartDate = "",
+                                        acknowledgedExtendedEndDate = "",
                                     ),
                                 )
                                 certMenuExpanded = false
@@ -856,25 +896,54 @@ private fun LeaveExtensionFormFields(
                 }
             }
         }
-        CertQFormTextField(
-            value = payload.originalCertificateReference,
-            onValueChange = { onChange(payload.copy(originalCertificateReference = it)) },
-            label = "Original Certificate Reference *",
-            errorMessage = errors.errorFor("originalCertificateReference"),
-            imeAction = ImeAction.Next,
-        )
-        CertQDateField(
-            value = payload.originalLeaveStartDate,
-            label = "Original Leave Start Date *",
-            errorMessage = errors.errorFor("originalLeaveStartDate"),
-            onDateSelected = { onChange(payload.copy(originalLeaveStartDate = it)) },
-        )
-        CertQDateField(
-            value = payload.originalLeaveEndDate,
-            label = "Original Leave End Date *",
-            errorMessage = errors.errorFor("originalLeaveEndDate"),
-            onDateSelected = { onChange(payload.copy(originalLeaveEndDate = it)) },
-        )
+        if (isLinkedToIssued) {
+            CertQInfoPanel(
+                title = "Linked Parent: ${payload.originalCertificateReference}",
+                body = "Original leave period (${payload.originalLeaveStartDate} to ${payload.originalLeaveEndDate}) is locked from the immutable issued record.",
+                tone = InfoPanelTone.INFO,
+            )
+            CertQGhostButton(
+                text = "Unlink & Enter External Certificate Reference",
+                onClick = {
+                    onChange(
+                        payload.copy(
+                            originalCertificateId = null,
+                            gapOrOverlapAcknowledged = false,
+                        ),
+                    )
+                },
+            )
+        } else {
+            CertQFormTextField(
+                value = payload.originalCertificateReference,
+                onValueChange = { onChange(payload.copy(originalCertificateReference = it)) },
+                label = "Original Certificate Reference *",
+                errorMessage = errors.errorFor("originalCertificateReference"),
+                imeAction = ImeAction.Next,
+            )
+            CertQDateField(
+                value = payload.originalLeaveStartDate,
+                label = "Original Leave Start Date *",
+                errorMessage = errors.errorFor("originalLeaveStartDate"),
+                onDateSelected = { onChange(payload.copy(originalLeaveStartDate = it)) },
+            )
+            CertQDateField(
+                value = payload.originalLeaveEndDate,
+                label = "Original Leave End Date *",
+                errorMessage = errors.errorFor("originalLeaveEndDate"),
+                onDateSelected = {
+                    val suggested = suggestNextDayIso(it)
+                    val nextStart = if (suggested != null && !payload.extensionStartEditedByDoctor) suggested else payload.extendedLeaveStartDate
+                    onChange(
+                        payload.copy(
+                            originalLeaveEndDate = it,
+                            extendedLeaveStartDate = nextStart,
+                            gapOrOverlapAcknowledged = false,
+                        ),
+                    )
+                },
+            )
+        }
         CertQDateField(
             value = payload.extensionExaminationDate,
             label = "Extension Examination Date *",
@@ -885,20 +954,109 @@ private fun LeaveExtensionFormFields(
             value = payload.extendedLeaveStartDate,
             label = "Extended Leave Start Date *",
             errorMessage = errors.errorFor("extendedLeaveStartDate"),
-            onDateSelected = { onChange(payload.copy(extendedLeaveStartDate = it)) },
+            onDateSelected = {
+                onChange(
+                    payload.copy(
+                        extendedLeaveStartDate = it,
+                        extensionStartEditedByDoctor = true,
+                        gapOrOverlapAcknowledged = false,
+                    ),
+                )
+            },
         )
+        val suggestedNextDay = suggestNextDayIso(payload.originalLeaveEndDate)
+        if (suggestedNextDay != null && payload.extendedLeaveStartDate != suggestedNextDay) {
+            CertQGhostButton(
+                text = "Use suggested next-day start ($suggestedNextDay)",
+                onClick = {
+                    onChange(
+                        payload.copy(
+                            extendedLeaveStartDate = suggestedNextDay,
+                            extensionStartEditedByDoctor = false,
+                            gapOrOverlapAcknowledged = false,
+                        ),
+                    )
+                },
+            )
+        }
         CertQDateField(
             value = payload.extendedLeaveEndDate,
             label = "Extended Leave End Date *",
             errorMessage = errors.errorFor("extendedLeaveEndDate"),
-            onDateSelected = { onChange(payload.copy(extendedLeaveEndDate = it)) },
+            onDateSelected = {
+                onChange(
+                    payload.copy(
+                        extendedLeaveEndDate = it,
+                        gapOrOverlapAcknowledged = false,
+                    ),
+                )
+            },
         )
+        val timingStatus = CertificateValidator.analyzeExtensionTiming(
+            payload.originalLeaveEndDate,
+            payload.extendedLeaveStartDate,
+        )
+        if (timingStatus == ExtensionTimingStatus.GAP || timingStatus == ExtensionTimingStatus.OVERLAP) {
+            val timingMsg = if (timingStatus == ExtensionTimingStatus.GAP) {
+                "Gap detected between previous leave end (${payload.originalLeaveEndDate}) and extension start (${payload.extendedLeaveStartDate})."
+            } else {
+                "Overlap detected with previous leave period ending ${payload.originalLeaveEndDate}."
+            }
+            CertQInfoPanel(
+                title = if (timingStatus == ExtensionTimingStatus.GAP) "Leave Gap Notice" else "Leave Overlap Notice",
+                body = "$timingMsg Please confirm you intend to issue with these dates.",
+                tone = InfoPanelTone.WARNING,
+            )
+            val ackChecked = payload.isGapOrOverlapAcknowledgedForCurrentDates()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val nextAck = !ackChecked
+                        onChange(
+                            payload.copy(
+                                gapOrOverlapAcknowledged = nextAck,
+                                acknowledgedParentLeaveEndDate = if (nextAck) payload.originalLeaveEndDate.trim() else "",
+                                acknowledgedExtendedStartDate = if (nextAck) payload.extendedLeaveStartDate.trim() else "",
+                                acknowledgedExtendedEndDate = if (nextAck) payload.extendedLeaveEndDate.trim() else "",
+                            ),
+                        )
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small),
+            ) {
+                Checkbox(
+                    checked = ackChecked,
+                    onCheckedChange = { nextAck ->
+                        onChange(
+                            payload.copy(
+                                gapOrOverlapAcknowledged = nextAck,
+                                acknowledgedParentLeaveEndDate = if (nextAck) payload.originalLeaveEndDate.trim() else "",
+                                acknowledgedExtendedStartDate = if (nextAck) payload.extendedLeaveStartDate.trim() else "",
+                                acknowledgedExtendedEndDate = if (nextAck) payload.extendedLeaveEndDate.trim() else "",
+                            ),
+                        )
+                    },
+                )
+                Text(
+                    text = "I acknowledge this ${if (timingStatus == ExtensionTimingStatus.GAP) "gap" else "overlap"} and confirm the extension dates.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            errors.errorFor("gapOrOverlapAcknowledged")?.let { ackErr ->
+                Text(
+                    text = ackErr,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
         val extDays = payload.calculatedExtendedDays()
         if (extDays != null) {
             CertQInfoPanel(
-                title = "Calculated Extension Duration: $extDays day(s)",
-                body = "Calculated automatically from extended leave dates.",
-                tone = InfoPanelTone.INFO,
+                title = "Calculated Extension Duration: ${NumberToWordsFormatter.formatDays(extDays)}",
+                body = "Calculated automatically from extended leave dates, both days inclusive.",
+                tone = if (extDays > 30L) InfoPanelTone.WARNING else InfoPanelTone.INFO,
             )
         }
         CertQFormTextField(
@@ -1260,7 +1418,11 @@ private fun TravelFitnessFormFields(
         CertQFormTextField(
             value = payload.travelRestrictions,
             onValueChange = { onChange(payload.copy(travelRestrictions = it)) },
-            label = "Relevant Travel Restrictions (Optional)",
+            label = if (payload.travelDecision == TravelDecision.FIT_WITH_PRECAUTIONS) {
+                "Travel Precautions *"
+            } else {
+                "Relevant Travel Restrictions (Optional)"
+            },
             errorMessage = errors.errorFor("travelRestrictions"),
             singleLine = false,
             minLines = 2,

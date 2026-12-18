@@ -220,11 +220,23 @@ object CertificateValidator {
         if (!hasIdRef && !hasTextRef) {
             errors["originalCertificateReference"] = "Select or enter the original certificate reference."
         }
+        if (!hasIdRef && p.originalRootCertificateId != null) {
+            errors["originalCertificateReference"] = "External certificate references cannot carry an internal CertQ root ID."
+        }
         checkMaxLength(p.originalCertificateReference, "originalCertificateReference", MAX_SHORT_TEXT, errors)
         val origStart = parseDate(p.originalLeaveStartDate, "originalLeaveStartDate", "Original leave start date is required.", errors)
         val origEnd = parseDate(p.originalLeaveEndDate, "originalLeaveEndDate", "Original leave end date is required.", errors)
         if (origStart != null && origEnd != null && origEnd.isBefore(origStart)) {
             errors["originalLeaveEndDate"] = "Original leave end date cannot precede start date."
+        }
+        val parentStart = if (p.parentLeaveStartDate.trim().isNotEmpty()) {
+            parseDate(p.parentLeaveStartDate, "parentLeaveStartDate", "Use YYYY-MM-DD date format.", errors)
+        } else null
+        val parentEnd = if (p.parentLeaveEndDate.trim().isNotEmpty()) {
+            parseDate(p.parentLeaveEndDate, "parentLeaveEndDate", "Use YYYY-MM-DD date format.", errors)
+        } else null
+        if (parentStart != null && parentEnd != null && parentEnd.isBefore(parentStart)) {
+            errors["parentLeaveEndDate"] = "Immediate parent leave end date cannot precede its start date."
         }
         parseDateNotAfter(
             raw = p.extensionExaminationDate,
@@ -239,15 +251,17 @@ object CertificateValidator {
         if (extStart != null && extEnd != null && extEnd.isBefore(extStart)) {
             errors["extendedLeaveEndDate"] = "Extended leave end date cannot precede start date."
         }
-        when (analyzeExtensionTiming(origEnd, extStart)) {
+        val effectiveParentEnd = parentEnd ?: origEnd
+        val effectiveParentEndStr = p.effectiveParentLeaveEndDate()
+        when (analyzeExtensionTiming(effectiveParentEnd, extStart)) {
             ExtensionTimingStatus.GAP -> {
-                warnings += "There is a gap between the previous leave end date (${p.originalLeaveEndDate}) and the proposed extension start date (${p.extendedLeaveStartDate}). Explicit doctor acknowledgement is required."
+                warnings += "There is a gap between the previous leave end date ($effectiveParentEndStr) and the proposed extension start date (${p.extendedLeaveStartDate}). Explicit doctor acknowledgement is required."
                 if (!p.isGapOrOverlapAcknowledgedForCurrentDates()) {
                     errors["gapOrOverlapAcknowledged"] = "Please acknowledge the gap between the previous leave and the extension before proceeding."
                 }
             }
             ExtensionTimingStatus.OVERLAP -> {
-                warnings += "The proposed extension start date (${p.extendedLeaveStartDate}) overlaps with the previous leave period ending ${p.originalLeaveEndDate}. Explicit doctor acknowledgement is required."
+                warnings += "The proposed extension start date (${p.extendedLeaveStartDate}) overlaps with the previous leave period ending $effectiveParentEndStr. Explicit doctor acknowledgement is required."
                 if (!p.isGapOrOverlapAcknowledgedForCurrentDates()) {
                     errors["gapOrOverlapAcknowledged"] = "Please acknowledge the overlapping leave dates before proceeding."
                 }

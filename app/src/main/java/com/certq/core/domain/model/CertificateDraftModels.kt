@@ -172,7 +172,14 @@ data class MedicalLeaveExtensionPayload(
     val extendedLeaveEndDate: String = "",
     val extensionReason: String = "",
     val additionalRemarks: String = "",
+    val originalRootCertificateId: Long? = null,
+    val originalRootCertificateReference: String = "",
+    val parentLeaveStartDate: String = "",
+    val parentLeaveEndDate: String = "",
     val gapOrOverlapAcknowledged: Boolean = false,
+    val acknowledgedParentCertificateId: Long? = null,
+    val acknowledgedParentReference: String = "",
+    val acknowledgedRootCertificateId: Long? = null,
     val acknowledgedParentLeaveEndDate: String = "",
     val acknowledgedExtendedStartDate: String = "",
     val acknowledgedExtendedEndDate: String = "",
@@ -185,9 +192,18 @@ data class MedicalLeaveExtensionPayload(
 
     fun calculatedExtendedDays(): Long? = inclusiveDaysBetween(extendedLeaveStartDate, extendedLeaveEndDate)
 
+    fun effectiveParentLeaveEndDate(): String =
+        parentLeaveEndDate.trim().ifBlank { originalLeaveEndDate.trim() }
+
+    fun effectiveParentLeaveStartDate(): String =
+        parentLeaveStartDate.trim().ifBlank { originalLeaveStartDate.trim() }
+
     fun isGapOrOverlapAcknowledgedForCurrentDates(): Boolean =
         gapOrOverlapAcknowledged &&
-            acknowledgedParentLeaveEndDate == originalLeaveEndDate.trim() &&
+            acknowledgedParentCertificateId == originalCertificateId &&
+            acknowledgedParentReference == originalCertificateReference.trim() &&
+            acknowledgedRootCertificateId == originalRootCertificateId &&
+            acknowledgedParentLeaveEndDate == effectiveParentLeaveEndDate() &&
             acknowledgedExtendedStartDate == extendedLeaveStartDate.trim() &&
             acknowledgedExtendedEndDate == extendedLeaveEndDate.trim()
 }
@@ -338,6 +354,88 @@ fun extractLeaveDatesFromPayload(type: CertificateType, payloadJson: String): Pa
     }
 }
 
+data class ResolvedExtensionParentInfo(
+    val parentId: Long,
+    val parentCertificateNumber: String,
+    val parentStartDate: String,
+    val parentEndDate: String,
+    val rootCertificateId: Long?,
+    val rootCertificateNumber: String,
+    val rootStartDate: String,
+    val rootEndDate: String,
+    val suggestedNextDayStart: String?,
+)
+
+fun resolveExtensionParentInfo(
+    parentId: Long,
+    candidatesById: Map<Long, com.certq.core.data.local.entity.CertificateEntity>,
+    maxDepth: Int = 10,
+): ResolvedExtensionParentInfo? {
+    val parent = candidatesById[parentId] ?: return null
+    val parentType = parseCertificateType(parent.certificateType) ?: return null
+    val parentDates = extractLeaveDatesFromPayload(parentType, parent.payloadJson) ?: return null
+    val parentNo = parent.certificateNumber?.trim().orEmpty().ifBlank { "Certificate #${parent.id}" }
+
+    if (parentType == CertificateType.MEDICAL_LEAVE) {
+        return ResolvedExtensionParentInfo(
+            parentId = parent.id,
+            parentCertificateNumber = parentNo,
+            parentStartDate = parentDates.first,
+            parentEndDate = parentDates.second,
+            rootCertificateId = parent.id,
+            rootCertificateNumber = parentNo,
+            rootStartDate = parentDates.first,
+            rootEndDate = parentDates.second,
+            suggestedNextDayStart = suggestNextDayIso(parentDates.second),
+        )
+    }
+
+    if (parentType != CertificateType.MEDICAL_LEAVE_EXTENSION) return null
+
+    // Traverse ancestors to locate the true original Medical Leave root
+    val visited = mutableSetOf(parent.id)
+    var current = parent
+    var hops = 0
+    var rootEntity: com.certq.core.data.local.entity.CertificateEntity? = null
+    var rootDates: Pair<String, String>? = null
+
+    while (hops < maxDepth) {
+        hops++
+        val cType = parseCertificateType(current.certificateType) ?: break
+        val cPayload = CertificatePayloadCodec.deserialize(cType, current.payloadJson).getOrNull() ?: break
+        if (cPayload is MedicalLeavePayload) {
+            rootEntity = current
+            rootDates = cPayload.restStartDate to cPayload.restEndDate
+            break
+        }
+        if (cPayload is MedicalLeaveExtensionPayload) {
+            val nextId = cPayload.originalCertificateId
+            if (nextId == null || nextId <= 0L || !visited.add(nextId)) break
+            current = candidatesById[nextId] ?: break
+        } else {
+            break
+        }
+    }
+
+    val fallbackParentExt = CertificatePayloadCodec.deserialize(parentType, parent.payloadJson).getOrNull() as? MedicalLeaveExtensionPayload
+    val resolvedRootStart = rootDates?.first ?: fallbackParentExt?.originalLeaveStartDate.orEmpty()
+    val resolvedRootEnd = rootDates?.second ?: fallbackParentExt?.originalLeaveEndDate.orEmpty()
+    val resolvedRootNo = rootEntity?.certificateNumber?.trim().orEmpty()
+        .ifBlank { fallbackParentExt?.originalRootCertificateReference.orEmpty() }
+
+    return ResolvedExtensionParentInfo(
+        parentId = parent.id,
+        parentCertificateNumber = parentNo,
+        parentStartDate = parentDates.first,
+        parentEndDate = parentDates.second,
+        rootCertificateId = rootEntity?.id,
+        rootCertificateNumber = resolvedRootNo,
+        rootStartDate = resolvedRootStart,
+        rootEndDate = resolvedRootEnd,
+        suggestedNextDayStart = suggestNextDayIso(parentDates.second),
+    )
+}
+
 object CertificatePayloadCodec {
     private const val KEY_TYPE = "type"
 
@@ -386,12 +484,25 @@ object CertificatePayloadCodec {
                 obj.put("originalCertificateReference", payload.originalCertificateReference)
                 obj.put("originalLeaveStartDate", payload.originalLeaveStartDate)
                 obj.put("originalLeaveEndDate", payload.originalLeaveEndDate)
+                if (payload.originalRootCertificateId != null) {
+                    obj.put("originalRootCertificateId", payload.originalRootCertificateId)
+                }
+                obj.put("originalRootCertificateReference", payload.originalRootCertificateReference)
+                obj.put("parentLeaveStartDate", payload.parentLeaveStartDate)
+                obj.put("parentLeaveEndDate", payload.parentLeaveEndDate)
                 obj.put("extensionExaminationDate", payload.extensionExaminationDate)
                 obj.put("extendedLeaveStartDate", payload.extendedLeaveStartDate)
                 obj.put("extendedLeaveEndDate", payload.extendedLeaveEndDate)
                 obj.put("extensionReason", payload.extensionReason)
                 obj.put("additionalRemarks", payload.additionalRemarks)
                 obj.put("gapOrOverlapAcknowledged", payload.gapOrOverlapAcknowledged)
+                if (payload.acknowledgedParentCertificateId != null) {
+                    obj.put("acknowledgedParentCertificateId", payload.acknowledgedParentCertificateId)
+                }
+                obj.put("acknowledgedParentReference", payload.acknowledgedParentReference)
+                if (payload.acknowledgedRootCertificateId != null) {
+                    obj.put("acknowledgedRootCertificateId", payload.acknowledgedRootCertificateId)
+                }
                 obj.put("acknowledgedParentLeaveEndDate", payload.acknowledgedParentLeaveEndDate)
                 obj.put("acknowledgedExtendedStartDate", payload.acknowledgedExtendedStartDate)
                 obj.put("acknowledgedExtendedEndDate", payload.acknowledgedExtendedEndDate)
@@ -515,12 +626,19 @@ object CertificatePayloadCodec {
                 originalCertificateReference = obj.optString("originalCertificateReference"),
                 originalLeaveStartDate = obj.optString("originalLeaveStartDate"),
                 originalLeaveEndDate = obj.optString("originalLeaveEndDate"),
+                originalRootCertificateId = if (obj.has("originalRootCertificateId")) obj.optLong("originalRootCertificateId") else null,
+                originalRootCertificateReference = obj.optString("originalRootCertificateReference"),
+                parentLeaveStartDate = obj.optString("parentLeaveStartDate"),
+                parentLeaveEndDate = obj.optString("parentLeaveEndDate"),
                 extensionExaminationDate = obj.optString("extensionExaminationDate"),
                 extendedLeaveStartDate = obj.optString("extendedLeaveStartDate"),
                 extendedLeaveEndDate = obj.optString("extendedLeaveEndDate"),
                 extensionReason = obj.optString("extensionReason"),
                 additionalRemarks = obj.optString("additionalRemarks"),
                 gapOrOverlapAcknowledged = obj.optBoolean("gapOrOverlapAcknowledged", false),
+                acknowledgedParentCertificateId = if (obj.has("acknowledgedParentCertificateId")) obj.optLong("acknowledgedParentCertificateId") else null,
+                acknowledgedParentReference = obj.optString("acknowledgedParentReference"),
+                acknowledgedRootCertificateId = if (obj.has("acknowledgedRootCertificateId")) obj.optLong("acknowledgedRootCertificateId") else null,
                 acknowledgedParentLeaveEndDate = obj.optString("acknowledgedParentLeaveEndDate"),
                 acknowledgedExtendedStartDate = obj.optString("acknowledgedExtendedStartDate"),
                 acknowledgedExtendedEndDate = obj.optString("acknowledgedExtendedEndDate"),

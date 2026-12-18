@@ -94,8 +94,8 @@ import com.certq.core.domain.model.NumberToWordsFormatter
 import com.certq.core.domain.model.PronounChoice
 import com.certq.core.domain.model.SchoolMedicalPurpose
 import com.certq.core.domain.model.TravelDecision
-import com.certq.core.domain.model.extractLeaveDatesFromPayload
 import com.certq.core.domain.model.parseCertificateType
+import com.certq.core.domain.model.resolveExtensionParentInfo
 import com.certq.core.domain.model.suggestNextDayIso
 import com.certq.core.domain.validation.CertificateValidator
 import com.certq.core.domain.validation.ExtensionTimingStatus
@@ -864,11 +864,13 @@ private fun LeaveExtensionFormFields(
                         DropdownMenuItem(
                             text = { Text(cert.certificateNumber ?: "Certificate #${cert.id}") },
                             onClick = {
-                                val pType = parseCertificateType(cert.certificateType)
-                                val dates = pType?.let { extractLeaveDatesFromPayload(it, cert.payloadJson) }
-                                val origStart = dates?.first ?: payload.originalLeaveStartDate
-                                val origEnd = dates?.second ?: payload.originalLeaveEndDate
-                                val suggestedStart = suggestNextDayIso(origEnd)
+                                val candidatesMap = eligibleParents.associateBy { it.id }
+                                val info = resolveExtensionParentInfo(cert.id, candidatesMap)
+                                val origStart = info?.rootStartDate ?: payload.originalLeaveStartDate
+                                val origEnd = info?.rootEndDate ?: payload.originalLeaveEndDate
+                                val parStart = info?.parentStartDate ?: payload.parentLeaveStartDate
+                                val parEnd = info?.parentEndDate ?: payload.parentLeaveEndDate
+                                val suggestedStart = info?.suggestedNextDayStart
                                 val parentChanged = payload.originalCertificateId != cert.id
                                 val nextStart = if (suggestedStart != null && (parentChanged || !payload.extensionStartEditedByDoctor || payload.extendedLeaveStartDate.isBlank())) {
                                     suggestedStart
@@ -878,12 +880,19 @@ private fun LeaveExtensionFormFields(
                                 onChange(
                                     payload.copy(
                                         originalCertificateId = cert.id,
-                                        originalCertificateReference = cert.certificateNumber ?: "Certificate #${cert.id}",
+                                        originalCertificateReference = info?.parentCertificateNumber ?: cert.certificateNumber ?: "Certificate #${cert.id}",
+                                        originalRootCertificateId = info?.rootCertificateId,
+                                        originalRootCertificateReference = info?.rootCertificateNumber.orEmpty(),
                                         originalLeaveStartDate = origStart,
                                         originalLeaveEndDate = origEnd,
+                                        parentLeaveStartDate = parStart,
+                                        parentLeaveEndDate = parEnd,
                                         extendedLeaveStartDate = nextStart,
                                         extensionStartEditedByDoctor = if (parentChanged) false else payload.extensionStartEditedByDoctor,
                                         gapOrOverlapAcknowledged = false,
+                                        acknowledgedParentCertificateId = null,
+                                        acknowledgedParentReference = "",
+                                        acknowledgedRootCertificateId = null,
                                         acknowledgedParentLeaveEndDate = "",
                                         acknowledgedExtendedStartDate = "",
                                         acknowledgedExtendedEndDate = "",
@@ -897,9 +906,23 @@ private fun LeaveExtensionFormFields(
             }
         }
         if (isLinkedToIssued) {
+            val panelBody = buildString {
+                append("Original leave period: ${payload.originalLeaveStartDate} to ${payload.originalLeaveEndDate}")
+                if (payload.originalRootCertificateReference.isNotBlank() &&
+                    payload.originalRootCertificateReference != payload.originalCertificateReference
+                ) {
+                    append(" (${payload.originalRootCertificateReference})")
+                }
+                if (payload.parentLeaveStartDate.isNotBlank() && payload.parentLeaveEndDate.isNotBlank() &&
+                    (payload.parentLeaveStartDate != payload.originalLeaveStartDate || payload.parentLeaveEndDate != payload.originalLeaveEndDate)
+                ) {
+                    append("\nImmediate parent period: ${payload.parentLeaveStartDate} to ${payload.parentLeaveEndDate}")
+                }
+                append("\nLocked from immutable issued records.")
+            }
             CertQInfoPanel(
                 title = "Linked Parent: ${payload.originalCertificateReference}",
-                body = "Original leave period (${payload.originalLeaveStartDate} to ${payload.originalLeaveEndDate}) is locked from the immutable issued record.",
+                body = panelBody,
                 tone = InfoPanelTone.INFO,
             )
             CertQGhostButton(
@@ -908,7 +931,14 @@ private fun LeaveExtensionFormFields(
                     onChange(
                         payload.copy(
                             originalCertificateId = null,
+                            originalRootCertificateId = null,
+                            originalRootCertificateReference = "",
+                            parentLeaveStartDate = "",
+                            parentLeaveEndDate = "",
                             gapOrOverlapAcknowledged = false,
+                            acknowledgedParentCertificateId = null,
+                            acknowledgedParentReference = "",
+                            acknowledgedRootCertificateId = null,
                         ),
                     )
                 },
@@ -964,7 +994,8 @@ private fun LeaveExtensionFormFields(
                 )
             },
         )
-        val suggestedNextDay = suggestNextDayIso(payload.originalLeaveEndDate)
+        val effectiveParentEnd = payload.effectiveParentLeaveEndDate()
+        val suggestedNextDay = suggestNextDayIso(effectiveParentEnd)
         if (suggestedNextDay != null && payload.extendedLeaveStartDate != suggestedNextDay) {
             CertQGhostButton(
                 text = "Use suggested next-day start ($suggestedNextDay)",
@@ -993,14 +1024,14 @@ private fun LeaveExtensionFormFields(
             },
         )
         val timingStatus = CertificateValidator.analyzeExtensionTiming(
-            payload.originalLeaveEndDate,
+            effectiveParentEnd,
             payload.extendedLeaveStartDate,
         )
         if (timingStatus == ExtensionTimingStatus.GAP || timingStatus == ExtensionTimingStatus.OVERLAP) {
             val timingMsg = if (timingStatus == ExtensionTimingStatus.GAP) {
-                "Gap detected between previous leave end (${payload.originalLeaveEndDate}) and extension start (${payload.extendedLeaveStartDate})."
+                "Gap detected between previous leave end ($effectiveParentEnd) and extension start (${payload.extendedLeaveStartDate})."
             } else {
-                "Overlap detected with previous leave period ending ${payload.originalLeaveEndDate}."
+                "Overlap detected with previous leave period ending $effectiveParentEnd."
             }
             CertQInfoPanel(
                 title = if (timingStatus == ExtensionTimingStatus.GAP) "Leave Gap Notice" else "Leave Overlap Notice",
@@ -1016,7 +1047,10 @@ private fun LeaveExtensionFormFields(
                         onChange(
                             payload.copy(
                                 gapOrOverlapAcknowledged = nextAck,
-                                acknowledgedParentLeaveEndDate = if (nextAck) payload.originalLeaveEndDate.trim() else "",
+                                acknowledgedParentCertificateId = if (nextAck) payload.originalCertificateId else null,
+                                acknowledgedParentReference = if (nextAck) payload.originalCertificateReference.trim() else "",
+                                acknowledgedRootCertificateId = if (nextAck) payload.originalRootCertificateId else null,
+                                acknowledgedParentLeaveEndDate = if (nextAck) effectiveParentEnd else "",
                                 acknowledgedExtendedStartDate = if (nextAck) payload.extendedLeaveStartDate.trim() else "",
                                 acknowledgedExtendedEndDate = if (nextAck) payload.extendedLeaveEndDate.trim() else "",
                             ),
@@ -1031,7 +1065,10 @@ private fun LeaveExtensionFormFields(
                         onChange(
                             payload.copy(
                                 gapOrOverlapAcknowledged = nextAck,
-                                acknowledgedParentLeaveEndDate = if (nextAck) payload.originalLeaveEndDate.trim() else "",
+                                acknowledgedParentCertificateId = if (nextAck) payload.originalCertificateId else null,
+                                acknowledgedParentReference = if (nextAck) payload.originalCertificateReference.trim() else "",
+                                acknowledgedRootCertificateId = if (nextAck) payload.originalRootCertificateId else null,
+                                acknowledgedParentLeaveEndDate = if (nextAck) effectiveParentEnd else "",
                                 acknowledgedExtendedStartDate = if (nextAck) payload.extendedLeaveStartDate.trim() else "",
                                 acknowledgedExtendedEndDate = if (nextAck) payload.extendedLeaveEndDate.trim() else "",
                             ),

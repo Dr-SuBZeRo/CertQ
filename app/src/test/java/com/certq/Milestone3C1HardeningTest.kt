@@ -294,6 +294,9 @@ class Milestone3C1HardeningTest {
 
         val ackGap = gapPayload.copy(
             gapOrOverlapAcknowledged = true,
+            acknowledgedParentCertificateId = issuedLeave.entity.id,
+            acknowledgedParentReference = issuedLeave.entity.certificateNumber!!,
+            acknowledgedRootCertificateId = null,
             acknowledgedParentLeaveEndDate = lEnd,
             acknowledgedExtendedStartDate = gapStart,
             acknowledgedExtendedEndDate = gapEnd,
@@ -310,6 +313,10 @@ class Milestone3C1HardeningTest {
             originalCertificateReference = issuedLeave.entity.certificateNumber!!,
             originalLeaveStartDate = lStart,
             originalLeaveEndDate = lEnd,
+            originalRootCertificateId = issuedLeave.entity.id,
+            originalRootCertificateReference = issuedLeave.entity.certificateNumber!!,
+            parentLeaveStartDate = lStart,
+            parentLeaveEndDate = lEnd,
             extensionExaminationDate = nextDay,
             extendedLeaveStartDate = nextDay,
             extendedLeaveEndDate = ext1End,
@@ -322,18 +329,25 @@ class Milestone3C1HardeningTest {
         assertEquals(1, issuedExt1.entity.templateVersion)
         assertTrue(issuedExt1.entity.doctorReviewConfirmed)
 
-        // Extension 2 overlapping ext1End by 1 day
+        // Extension 2 overlapping ext1End by 1 day, preserving true original root dates lStart..lEnd
         val ext2DraftId = draftRepo.createDraft(CertificateType.MEDICAL_LEAVE_EXTENSION, patientId, docId, instId, null).getOrThrow()
         val ext2Payload = MedicalLeaveExtensionPayload(
             originalCertificateId = issuedExt1.entity.id,
             originalCertificateReference = issuedExt1.entity.certificateNumber!!,
-            originalLeaveStartDate = nextDay,
-            originalLeaveEndDate = ext1End,
+            originalLeaveStartDate = lStart,
+            originalLeaveEndDate = lEnd,
+            originalRootCertificateId = issuedLeave.entity.id,
+            originalRootCertificateReference = issuedLeave.entity.certificateNumber!!,
+            parentLeaveStartDate = nextDay,
+            parentLeaveEndDate = ext1End,
             extensionExaminationDate = today.toString(),
             extendedLeaveStartDate = ext1End,
             extendedLeaveEndDate = today.toString(),
             extensionReason = "Further recovery",
             gapOrOverlapAcknowledged = true,
+            acknowledgedParentCertificateId = issuedExt1.entity.id,
+            acknowledgedParentReference = issuedExt1.entity.certificateNumber!!,
+            acknowledgedRootCertificateId = issuedLeave.entity.id,
             acknowledgedParentLeaveEndDate = ext1End,
             acknowledgedExtendedStartDate = ext1End,
             acknowledgedExtendedEndDate = today.toString(),

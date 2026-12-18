@@ -411,8 +411,14 @@ object CertificateWordingRenderer {
                 val refText = payload.originalCertificateReference.trim().ifBlank {
                     payload.originalCertificateId?.let { "CertQ #$it" } ?: "previous medical certificate"
                 }
+                val rootRefText = payload.originalRootCertificateReference.trim()
+                val periodPhrase = if (rootRefText.isNotEmpty() && rootRefText != refText) {
+                    "initially granted medical leave from $origStart to $origEnd (Original: $rootRefText, preceding: $refText)"
+                } else {
+                    "previously granted medical leave from $origStart to $origEnd (Reference: $refText)"
+                }
 
-                paragraphs += "This is to certify that $patientName, previously granted medical leave from $origStart to $origEnd (Reference: $refText), was re-examined on $reExamDate."
+                paragraphs += "This is to certify that $patientName, $periodPhrase, was re-examined on $reExamDate."
 
                 val reasonClause = if (payload.includeDiagnosis && payload.extensionReason.isNotBlank()) {
                     "Continued medical rest is required due to ${cleanSentenceBody(payload.extensionReason)}."

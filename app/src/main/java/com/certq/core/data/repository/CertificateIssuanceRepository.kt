@@ -38,7 +38,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
@@ -208,24 +210,20 @@ class CertificateIssuanceRepository @Inject constructor(
                     ?: "Certificate draft contains validation errors."
             }
 
-            if (payload is MedicalLeaveExtensionPayload && payload.originalCertificateId != null) {
-                validateExtensionParentChain(
+            val cumulativeDays = if (payload is MedicalLeaveExtensionPayload) {
+                verifyAndComputeExtensionChain(
                     draftId = draftId,
                     patientId = patient.id,
-                    parentId = payload.originalCertificateId,
+                    payload = payload,
                 )
+            } else {
+                null
             }
-
             val patientSnap = PatientSnapshot.fromEntity(patient)
             val doctorSnap = DoctorSnapshot.fromEntity(doctor)
             val instituteSnap = InstituteSnapshot.fromEntity(institute)
             val departmentSnap = department?.let { DepartmentSnapshot.fromEntity(it) }
 
-            val cumulativeDays = if (payload is MedicalLeaveExtensionPayload) {
-                computeCumulativeLeaveDays(payload)
-            } else {
-                null
-            }
             val wordingResult = CertificateWordingRenderer.renderResult(
                 payload = payload,
                 patient = patientSnap,
@@ -497,90 +495,195 @@ class CertificateIssuanceRepository @Inject constructor(
         ).getOrThrow()
     }
 
-    private suspend fun validateExtensionParentChain(
+    private suspend fun verifyAndComputeExtensionChain(
         draftId: Long,
         patientId: Long,
-        parentId: Long,
-    ) {
-        require(parentId != draftId) { "A certificate cannot reference itself as its original leave parent." }
-        val parent = certificateDao.getById(parentId)
-            ?: throw IllegalStateException("Selected original certificate was not found.")
-        require(parent.patientId == patientId) {
-            "Selected original certificate belongs to a different patient."
-        }
-        require(parent.status == CertificateLifecycleStatus.ISSUED.name) {
-            "Only currently issued Medical Leave or Medical Leave Extension certificates can be extended."
-        }
-        val parentType = parseCertificateType(parent.certificateType)
-        require(
-            parentType == CertificateType.MEDICAL_LEAVE ||
-                parentType == CertificateType.MEDICAL_LEAVE_EXTENSION,
-        ) {
-            "Selected original certificate is not a Medical Leave or Medical Leave Extension certificate."
-        }
-        // Guard against circular or excessively deep parent chains
-        val visited = mutableSetOf(draftId, parentId)
-        var current = parent
-        var hops = 0
-        while (hops < 10) {
-            hops++
-            val pType = parseCertificateType(current.certificateType) ?: break
-            val pPayload = CertificatePayloadCodec.deserialize(pType, current.payloadJson).getOrNull()
-            val nextId = if (pPayload is MedicalLeaveExtensionPayload) pPayload.originalCertificateId else null
-            if (nextId == null || nextId <= 0L) break
-            require(visited.add(nextId)) { "Circular reference detected in medical leave extension chain." }
-            current = certificateDao.getById(nextId) ?: break
-        }
-    }
+        payload: MedicalLeaveExtensionPayload,
+    ): Long? {
+        val extStart = parseIsoDateOrThrow(payload.extendedLeaveStartDate, "Extended leave start date is invalid.")
+        val extEnd = parseIsoDateOrThrow(payload.extendedLeaveEndDate, "Extended leave end date is invalid.")
+        require(!extEnd.isBefore(extStart)) { "Extended leave end date cannot precede start date." }
 
-    private suspend fun computeCumulativeLeaveDays(payload: MedicalLeaveExtensionPayload): Long? {
-        val ranges = mutableListOf<Pair<java.time.LocalDate, java.time.LocalDate>>()
-        fun addRange(startIso: String, endIso: String) {
-            val s = runCatching { java.time.LocalDate.parse(startIso.trim()) }.getOrNull() ?: return
-            val e = runCatching { java.time.LocalDate.parse(endIso.trim()) }.getOrNull() ?: return
-            if (!e.isBefore(s)) ranges += s to e
+        val parentId = payload.originalCertificateId
+        if (parentId == null) {
+            // External reference: never fabricate or traverse an internal chain, and do not claim a verified cumulative total.
+            require(payload.originalRootCertificateId == null) {
+                "External certificate references cannot carry an internal root certificate ID."
+            }
+            require(payload.originalCertificateReference.trim().isNotEmpty()) {
+                "Original certificate reference is required."
+            }
+            return null
         }
-        addRange(payload.extendedLeaveStartDate, payload.extendedLeaveEndDate)
-        var currentId = payload.originalCertificateId
-        val visited = mutableSetOf<Long>()
+
+        require(parentId > 0L && parentId != draftId) {
+            "A certificate cannot reference itself as its original leave parent."
+        }
+
+        val intervals = mutableListOf<Pair<LocalDate, LocalDate>>()
+        intervals += extStart to extEnd
+
+        val visited = mutableSetOf(draftId)
+        var currentId: Long? = parentId
         var hops = 0
-        while (currentId != null && currentId > 0L && visited.add(currentId) && hops < 10) {
+        var immediateParent: CertificateEntity? = null
+        var immediateParentDates: Pair<LocalDate, LocalDate>? = null
+        var rootEntity: CertificateEntity? = null
+        var rootDates: Pair<LocalDate, LocalDate>? = null
+
+        while (currentId != null) {
             hops++
-            val parent = certificateDao.getById(currentId) ?: break
-            val pType = parseCertificateType(parent.certificateType) ?: break
-            val pPayload = CertificatePayloadCodec.deserialize(pType, parent.payloadJson).getOrNull()
-            when (pPayload) {
+            require(hops <= MAX_EXTENSION_CHAIN_DEPTH) {
+                "Medical leave extension chain exceeds the maximum supported depth of $MAX_EXTENSION_CHAIN_DEPTH."
+            }
+            require(visited.add(currentId)) {
+                "Circular reference detected in medical leave extension chain."
+            }
+
+            val entity = certificateDao.getById(currentId)
+                ?: throw IllegalStateException("Referenced parent or ancestor certificate (#$currentId) was not found.")
+            require(entity.patientId == patientId) {
+                "Referenced parent or ancestor certificate belongs to a different patient."
+            }
+            require(entity.status == CertificateLifecycleStatus.ISSUED.name) {
+                "Only currently issued Medical Leave or Medical Leave Extension certificates can be extended."
+            }
+            val certNo = entity.certificateNumber?.trim()
+            require(!certNo.isNullOrEmpty()) {
+                "Referenced parent or ancestor certificate (#$currentId) has no allocated certificate number."
+            }
+            val entityType = parseCertificateType(entity.certificateType)
+                ?: throw IllegalStateException("Unknown certificate type on ancestor #$currentId.")
+            require(
+                entityType == CertificateType.MEDICAL_LEAVE ||
+                    entityType == CertificateType.MEDICAL_LEAVE_EXTENSION,
+            ) {
+                "Referenced parent or ancestor certificate (#$currentId) is not a Medical Leave or Medical Leave Extension."
+            }
+
+            val decoded = CertificatePayloadCodec.deserialize(entityType, entity.payloadJson).getOrElse {
+                throw IllegalStateException("Ancestor certificate (#$currentId) has an invalid or undecodable payload.")
+            }
+
+            when (decoded) {
                 is MedicalLeavePayload -> {
-                    addRange(pPayload.restStartDate, pPayload.restEndDate)
+                    val start = parseIsoDateOrThrow(decoded.restStartDate, "Ancestor #$currentId has an invalid leave start date.")
+                    val end = parseIsoDateOrThrow(decoded.restEndDate, "Ancestor #$currentId has an invalid leave end date.")
+                    require(!end.isBefore(start)) { "Ancestor #$currentId has an inverted leave date range." }
+                    intervals += start to end
+                    if (hops == 1) {
+                        immediateParent = entity
+                        immediateParentDates = start to end
+                    }
+                    rootEntity = entity
+                    rootDates = start to end
                     currentId = null
                 }
                 is MedicalLeaveExtensionPayload -> {
-                    addRange(pPayload.extendedLeaveStartDate, pPayload.extendedLeaveEndDate)
-                    currentId = pPayload.originalCertificateId
+                    val start = parseIsoDateOrThrow(decoded.extendedLeaveStartDate, "Ancestor #$currentId has an invalid extended start date.")
+                    val end = parseIsoDateOrThrow(decoded.extendedLeaveEndDate, "Ancestor #$currentId has an invalid extended end date.")
+                    require(!end.isBefore(start)) { "Ancestor #$currentId has an inverted extended date range." }
+                    intervals += start to end
+                    if (hops == 1) {
+                        immediateParent = entity
+                        immediateParentDates = start to end
+                    }
+                    val nextParentId = decoded.originalCertificateId
+                    require(nextParentId != null && nextParentId > 0L) {
+                        "Extension ancestor #$currentId does not trace back to an internal Medical Leave certificate."
+                    }
+                    currentId = nextParentId
                 }
-                else -> currentId = null
+                else -> throw IllegalStateException("Unsupported ancestor payload type on #$currentId.")
             }
         }
-        if (ranges.isEmpty() && payload.originalLeaveStartDate.isNotBlank() && payload.originalLeaveEndDate.isNotBlank()) {
-            addRange(payload.originalLeaveStartDate, payload.originalLeaveEndDate)
+
+        val immParent = immediateParent
+            ?: throw IllegalStateException("Immediate parent certificate could not be verified.")
+        val (immStart, immEnd) = immediateParentDates
+            ?: throw IllegalStateException("Immediate parent leave dates could not be verified.")
+        val root = rootEntity
+            ?: throw IllegalStateException("Extension chain did not terminate at an issued Medical Leave certificate.")
+        val (rootStart, rootEnd) = rootDates
+            ?: throw IllegalStateException("Original Medical Leave dates could not be verified.")
+
+        // Verify submitted draft payload against authoritative database records
+        require(payload.originalCertificateReference.trim() == immParent.certificateNumber?.trim()) {
+            "Submitted parent certificate reference does not match the selected parent's certificate number."
         }
-        if (ranges.isEmpty()) return null
-        val sorted = ranges.sortedBy { it.first }
+        val immStartIso = immStart.toString()
+        val immEndIso = immEnd.toString()
+        if (payload.parentLeaveStartDate.trim().isNotEmpty()) {
+            require(payload.parentLeaveStartDate.trim() == immStartIso) {
+                "Submitted immediate parent start date does not match the parent certificate record."
+            }
+        }
+        if (payload.parentLeaveEndDate.trim().isNotEmpty()) {
+            require(payload.parentLeaveEndDate.trim() == immEndIso) {
+                "Submitted immediate parent end date does not match the parent certificate record."
+            }
+        }
+        require(payload.effectiveParentLeaveEndDate() == immEndIso) {
+            "Effective parent leave end date does not match the authoritative parent certificate."
+        }
+        require(payload.originalLeaveStartDate.trim() == rootStart.toString()) {
+            "Submitted original leave start date does not match the root Medical Leave certificate."
+        }
+        require(payload.originalLeaveEndDate.trim() == rootEnd.toString()) {
+            "Submitted original leave end date does not match the root Medical Leave certificate."
+        }
+        if (payload.originalRootCertificateId != null) {
+            require(payload.originalRootCertificateId == root.id) {
+                "Submitted original root certificate ID does not match the verified root Medical Leave certificate."
+            }
+        }
+        if (payload.originalRootCertificateReference.trim().isNotEmpty()) {
+            require(payload.originalRootCertificateReference.trim() == root.certificateNumber?.trim()) {
+                "Submitted original root certificate reference does not match the verified root Medical Leave certificate."
+            }
+        }
+
+        // Re-check gap/overlap acknowledgement against authoritative immediate parent end date
+        val timing = com.certq.core.domain.validation.CertificateValidator.analyzeExtensionTiming(immEndIso, extStart.toString())
+        if (timing == com.certq.core.domain.validation.ExtensionTimingStatus.GAP ||
+            timing == com.certq.core.domain.validation.ExtensionTimingStatus.OVERLAP
+        ) {
+            require(payload.isGapOrOverlapAcknowledgedForCurrentDates()) {
+                "Doctor acknowledgement of the leave gap or overlap with parent ${immParent.certificateNumber} is required."
+            }
+        }
+
+        return mergeAndCountInclusiveDays(intervals)
+    }
+
+    private fun mergeAndCountInclusiveDays(intervals: List<Pair<LocalDate, LocalDate>>): Long {
+        if (intervals.isEmpty()) return 0L
+        val sorted = intervals.sortedBy { it.first }
         var total = 0L
         var curStart = sorted[0].first
         var curEnd = sorted[0].second
         for (i in 1 until sorted.size) {
             val (s, e) = sorted[i]
-            if (!s.isAfter(curEnd.plusDays(1))) {
+            if (!s.isAfter(curEnd.plusDays(1L))) {
                 if (e.isAfter(curEnd)) curEnd = e
             } else {
-                total += java.time.temporal.ChronoUnit.DAYS.between(curStart, curEnd) + 1L
+                val span = Math.addExact(ChronoUnit.DAYS.between(curStart, curEnd), 1L)
+                total = Math.addExact(total, span)
                 curStart = s
                 curEnd = e
             }
         }
-        total += java.time.temporal.ChronoUnit.DAYS.between(curStart, curEnd) + 1L
-        return total
+        val lastSpan = Math.addExact(ChronoUnit.DAYS.between(curStart, curEnd), 1L)
+        return Math.addExact(total, lastSpan)
+    }
+
+    private fun parseIsoDateOrThrow(raw: String, errorMsg: String): LocalDate =
+        runCatching { LocalDate.parse(raw.trim()) }.getOrElse {
+            throw IllegalStateException(errorMsg)
+        }
+
+    companion object {
+        const val MAX_EXTENSION_CHAIN_DEPTH = 10
     }
 
     private fun snapshotAssetFile(sourcePath: String?, targetDir: File, prefix: String): String? {

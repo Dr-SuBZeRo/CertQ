@@ -14,15 +14,20 @@ import com.certq.core.data.repository.CertificateDraftRepository
 import com.certq.core.data.repository.CertificateIssuanceRepository
 import com.certq.core.data.repository.OrganizationRepository
 import com.certq.core.domain.model.CertificateType
+import com.certq.core.domain.model.DepartmentSnapshot
+import com.certq.core.domain.model.DoctorSnapshot
 import com.certq.core.domain.model.FitnessDecision
 import com.certq.core.domain.model.GeneralMedicalPayload
 import com.certq.core.domain.model.HospitalAdmissionPayload
+import com.certq.core.domain.model.InstituteSnapshot
+import com.certq.core.domain.model.IssuanceConfigSnapshot
 import com.certq.core.domain.model.JobJoiningFitnessPayload
 import com.certq.core.domain.model.LetterheadDesign
 import com.certq.core.domain.model.MedicalAttendancePayload
 import com.certq.core.domain.model.MedicalFitnessPayload
 import com.certq.core.domain.model.MedicalLeaveExtensionPayload
 import com.certq.core.domain.model.MedicalLeavePayload
+import com.certq.core.domain.model.PatientSnapshot
 import com.certq.core.domain.model.PdfPaperSize
 import com.certq.core.domain.model.SchoolCollegeMedicalPayload
 import com.certq.core.domain.model.SchoolMedicalPurpose
@@ -31,6 +36,7 @@ import com.certq.core.pdf.CertificatePdfGenerator
 import com.certq.core.pdf.InstituteAssetKind
 import com.certq.core.pdf.InstituteMediaAssetManager
 import com.certq.core.pdf.PdfDocumentWriter
+import com.certq.core.pdf.PdfGenerationRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -319,5 +325,125 @@ class LetterheadAndPdfBrandingTest {
         val issued2 = issuanceRepo.issueDraft(draft2, PdfPaperSize.A4, null, null, true).getOrThrow()
         assertEquals(LetterheadDesign.TRADITIONAL_MEDICAL.id, issued2.institute.letterheadId)
         assertEquals("Sunrise Super Specialty", issued2.institute.name)
+    }
+
+    @Test
+    fun structuralLayoutTracesVerifyDesignDistinctionLogoAspectCustomHeaderAndPagination() {
+        val wideLogo = InstituteMediaAssetManager.importFromBytes(context, createTestPngBytes(240, 60), InstituteAssetKind.LOGO).getOrThrow()
+        val squareLogo = InstituteMediaAssetManager.importFromBytes(context, createTestPngBytes(120, 120), InstituteAssetKind.LOGO).getOrThrow()
+        val customHeader = InstituteMediaAssetManager.importFromBytes(context, createTestJpegBytes(800, 120), InstituteAssetKind.CUSTOM_HEADER).getOrThrow()
+        val corruptHeader = File(context.filesDir, "corrupt_header.jpg").apply {
+            writeBytes(byteArrayOf(0x01, 0x02, 0x03, 0x04))
+        }.absolutePath
+
+        val patientSnap = PatientSnapshot(
+            id = 1L,
+            title = "Mr.",
+            fullName = "Vikram Joshi",
+            dobOrAge = "40 yrs",
+            primaryContact = "9876543210",
+            identificationMark1 = "Mole on left temple",
+            identificationMark2 = "Scar on right elbow",
+        )
+        val doctorSnap = DoctorSnapshot(
+            id = 1L,
+            fullName = "Dr. Neha Kapoor",
+            qualification = "MBBS, MD",
+            medicalCouncil = "Delhi Medical Council",
+            registrationNumber = "DMC-34567",
+            signatureMode = "MANUAL_PRINT_AND_SIGN",
+        )
+
+        val headerBottoms = mutableSetOf<Float>()
+        LetterheadDesign.entries.forEach { design ->
+            val instSnap = InstituteSnapshot(
+                id = 1L,
+                name = "Sri Venkateswara Multi-Specialty Medical Centre & Research Institute",
+                address = "No. 42, Cathedral Garden Road, Nungambakkam, Chennai, Tamil Nadu 600034",
+                contactNumber = "+91 44 2822 1234",
+                hfrId = "IN3310001234",
+                ceaNumber = "TN-CEA-9981",
+                email = "desk@svmc.example.org",
+                website = "www.svmc.example.org",
+                logoPath = wideLogo,
+                customHeaderPath = customHeader,
+                letterheadId = design.id,
+            )
+            val req = PdfGenerationRequest(
+                certificateNumber = "CERTQ-2026-000${design.id}",
+                certificateType = CertificateType.MEDICAL_LEAVE,
+                issuedAtMillis = System.currentTimeMillis(),
+                paperSize = PdfPaperSize.A4,
+                wordingText = "This is to certify that Mr. Vikram Joshi was clinically examined on 18 December 2026 and requires medical rest.",
+                patient = patientSnap,
+                doctor = doctorSnap,
+                institute = instSnap,
+                department = DepartmentSnapshot(1L, "General Medicine"),
+                config = IssuanceConfigSnapshot(
+                    allocatedNumber = "CERTQ-2026-000${design.id}",
+                    prefix = "CERTQ",
+                    includeYear = true,
+                    resetAnnually = true,
+                    paperSize = "A4",
+                    logoAssetSnapshotPath = wideLogo,
+                    headerAssetSnapshotPath = customHeader,
+                ),
+            )
+            val outFile = File(context.cacheDir, "trace_${design.name}.pdf")
+            val (_, trace) = pdfGenerator.generateToFileWithTrace(req, outFile).getOrThrow()
+            assertEquals(design, trace.design)
+            assertTrue("Custom header must not suppress logo for ${design.name}", trace.usedCustomHeader && trace.usedLogo)
+            assertTrue(trace.bodyFontSizePt >= 10.5f)
+            val logoRect = trace.logoAspectRect!!
+            assertTrue("Wide logo aspect ratio must stay wider than tall", logoRect.width() > logoRect.height())
+            headerBottoms += trace.pages.first().headerBottomY
+
+            // Verify non-overlap on page 1
+            val p1 = trace.pages.first()
+            assertTrue(p1.headerBottomY < p1.bodyStartY)
+            assertTrue(p1.bodyStartY < p1.bodyEndY)
+            assertTrue(p1.bodyEndY <= p1.signatureTopY!!)
+            assertTrue(p1.signatureBottomY!! <= p1.footerTopY)
+            assertFalse(p1.hasContinuationHeader)
+        }
+        assertTrue("Designs must produce distinct header geometry", headerBottoms.size >= 3)
+
+        // Square logo preserves square aspect ratio & corrupt custom header falls back gracefully
+        val sqReq = PdfGenerationRequest(
+            certificateNumber = "CERTQ-2026-0099",
+            certificateType = CertificateType.GENERAL_MEDICAL,
+            issuedAtMillis = System.currentTimeMillis(),
+            paperSize = PdfPaperSize.A5,
+            wordingText = List(45) { "Paragraph $it: Detailed clinical evaluation and follow-up instructions for patient recovery across multiple pages." }.joinToString("\n\n"),
+            patient = patientSnap,
+            doctor = doctorSnap,
+            institute = InstituteSnapshot(1L, "City Clinic", "MG Road", "9876543210", letterheadId = LetterheadDesign.TRADITIONAL_MEDICAL.id),
+            department = null,
+            config = IssuanceConfigSnapshot(
+                allocatedNumber = "CERTQ-2026-0099",
+                prefix = "CERTQ",
+                includeYear = true,
+                resetAnnually = true,
+                paperSize = "A5",
+                logoAssetSnapshotPath = squareLogo,
+                headerAssetSnapshotPath = corruptHeader,
+            ),
+        )
+        val multiFile = File(context.cacheDir, "trace_multipage_a5.pdf")
+        val (_, multiTrace) = pdfGenerator.generateToFileWithTrace(sqReq, multiFile).getOrThrow()
+        assertFalse("Corrupt custom header must fall back cleanly", multiTrace.usedCustomHeader)
+        assertTrue(multiTrace.usedLogo)
+        assertTrue("A5 body font must remain >= 10.5pt", multiTrace.bodyFontSizePt >= 10.5f)
+        val sqRect = multiTrace.logoAspectRect!!
+        assertEquals(sqRect.width(), sqRect.height())
+        assertTrue("Long A5 body must paginate across multiple pages", multiTrace.pages.size >= 2)
+        assertFalse(multiTrace.pages.first().hasContinuationHeader)
+        multiTrace.pages.drop(1).forEach { contPage ->
+            assertTrue("Continuation page ${contPage.pageNumber} must render continuation header", contPage.hasContinuationHeader)
+            assertTrue(contPage.bodyEndY <= (contPage.signatureTopY ?: contPage.footerTopY))
+        }
+        val lastPage = multiTrace.pages.last()
+        assertNotNull(lastPage.signatureTopY)
+        assertTrue(lastPage.signatureBottomY!! <= lastPage.footerTopY)
     }
 }

@@ -6,13 +6,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import com.certq.core.domain.model.CertificatePayload
 import com.certq.core.domain.model.CertificateTemplateRegistry
 import com.certq.core.domain.model.CertificateType
@@ -25,6 +30,7 @@ import com.certq.core.domain.model.LetterheadDesign
 import com.certq.core.domain.model.PatientSnapshot
 import com.certq.core.domain.model.PdfPaperSize
 import com.certq.core.domain.model.SignatureMode
+import com.certq.core.domain.model.StyledParagraph
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -68,6 +74,8 @@ data class PdfRenderTrace(
     val logoAspectRect: Rect?,
     val bodyFontSizePt: Float,
     val pages: List<PdfPageTrace>,
+    val boldSpansApplied: Int = 0,
+    val vectorIconsDrawn: Int = 0,
 )
 
 interface PdfDocumentWriter : AutoCloseable {
@@ -125,10 +133,27 @@ class CertificatePdfGenerator(
         outputFile: File,
     ): Result<Pair<File, PdfRenderTrace>> = runCatching {
         outputFile.parentFile?.mkdirs()
-        val (totalPages, _) = renderDocument(request = request, writer = null, totalPages = 1)
+        val (totalPages, measureTrace) = renderDocument(
+            request = request,
+            writer = null,
+            totalPages = 1,
+            onePageSurplus = 0f,
+        )
+        val onePageSurplus = if (totalPages == 1) {
+            val p1 = measureTrace.pages.first()
+            val sigBottom = p1.signatureBottomY ?: p1.bodyEndY
+            (p1.footerTopY - 6f - sigBottom).coerceAtLeast(0f)
+        } else {
+            0f
+        }
         val writer = writerFactory()
         try {
-            val (_, trace) = renderDocument(request = request, writer = writer, totalPages = totalPages)
+            val (_, trace) = renderDocument(
+                request = request,
+                writer = writer,
+                totalPages = totalPages,
+                onePageSurplus = onePageSurplus,
+            )
             FileOutputStream(outputFile).use { out ->
                 writer.writeTo(out)
             }
@@ -142,6 +167,7 @@ class CertificatePdfGenerator(
         request: PdfGenerationRequest,
         writer: PdfDocumentWriter?,
         totalPages: Int,
+        onePageSurplus: Float = 0f,
     ): Pair<Int, PdfRenderTrace> {
         val design = LetterheadDesign.fromId(request.institute.letterheadId)
         val width = request.paperSize.widthPt
@@ -190,6 +216,12 @@ class CertificatePdfGenerator(
         var usedCustomHeader = false
         var usedLogo = false
         var recordedLogoRect: Rect? = null
+        var boldSpansApplied = 0
+        var vectorIconsDrawn = 0
+
+        val topLead = if (onePageSurplus > 0f) minOf(onePageSurplus * 0.10f, 16f) else 0f
+        val sectionExtra = if (onePageSurplus > 0f) minOf(onePageSurplus * 0.10f, 14f) else 0f
+        val sigGap = 12f + if (onePageSurplus > 0f) minOf(onePageSurplus * 0.12f, 20f) else 0f
 
         if (writer != null) {
             drawPageFrame(
@@ -302,6 +334,7 @@ class CertificatePdfGenerator(
         usedCustomHeader = headerResult.usedCustomHeader
         usedLogo = headerResult.usedLogo
         recordedLogoRect = headerResult.logoRect
+        vectorIconsDrawn += headerResult.vectorIconsDrawn
         currentHeaderBottomY = y
 
         // Zone B: Distinct Certificate Title & Reference Band
@@ -320,8 +353,19 @@ class CertificatePdfGenerator(
             linePaint = linePaint,
         )
         currentBodyStartY = y
+        y += topLead
 
         // Zone C1: Concise Patient Details & Optional Addressee
+        val renderedWording = request.payload?.let { p ->
+            CertificateWordingRenderer.renderResult(
+                payload = p,
+                patient = request.patient,
+                institute = request.institute,
+                doctor = request.doctor,
+            )
+        }
+        val styledParagraphs = renderedWording?.styledParagraphs.orEmpty()
+
         val addresseeText = request.config.addressee?.trim()?.takeIf { it.isNotEmpty() }
             ?: request.payload?.addressee?.trim()?.takeIf { it.isNotEmpty() }
         if (addresseeText != null) {
@@ -336,12 +380,16 @@ class CertificatePdfGenerator(
             y += addrLayout.height + 6f
         }
 
-        val patientMetaParts = buildList {
-            add("Patient: ${request.patient.title} ${request.patient.fullName}".trim())
-            if (request.patient.dobOrAge.isNotBlank()) add(request.patient.dobOrAge)
-            request.patient.gender?.takeIf { it.isNotBlank() }?.let { add(it) }
-        }.joinToString("  ·  ")
-        val patientLineLayout = buildLayout(patientMetaParts, supportingBoldPaint, contentWidth)
+        val patientFullLabel = "${request.patient.title} ${request.patient.fullName}".trim()
+        val patientMetaBuilder = SpannableStringBuilder("Patient: ").apply {
+            val nameStart = length
+            append(patientFullLabel)
+            setSpan(StyleSpan(Typeface.BOLD), nameStart, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            boldSpansApplied++
+            if (request.patient.dobOrAge.isNotBlank()) append("  ·  ${request.patient.dobOrAge}")
+            request.patient.gender?.takeIf { it.isNotBlank() }?.let { append("  ·  $it") }
+        }
+        val patientLineLayout = buildLayout(patientMetaBuilder, supportingPaint, contentWidth)
         ensureSpace(patientLineLayout.height + 10f)
         if (writer != null) {
             canvas.save()
@@ -349,13 +397,15 @@ class CertificatePdfGenerator(
             patientLineLayout.draw(canvas)
             canvas.restore()
         }
-        y += patientLineLayout.height + 5f
+        y += patientLineLayout.height + 6f + sectionExtra
 
-        // Zone C2: Certification Wording Paragraphs
+        // Zone C2: Certification Wording Paragraphs with Clinical Typography
         val paragraphs = request.wordingText.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }
         paragraphs.forEach { para ->
+            val (styledPara, spanCount) = buildStyledParagraph(para, styledParagraphs, patientFullLabel)
+            boldSpansApplied += spanCount
             drawWrappedLines(
-                text = para,
+                text = styledPara,
                 paint = bodyPaint,
                 width = contentWidth,
                 marginX = marginX,
@@ -366,23 +416,25 @@ class CertificatePdfGenerator(
                 setY = { y = it },
                 onNewPage = { startNewPage() },
             )
-            y += 4f
+            y += 5f
         }
+        y += sectionExtra
 
         // Zone C3: Key Facts Strip (restrained structured summary)
         val facts = request.config.keyFacts.ifEmpty {
-            request.payload?.let { p ->
-                CertificateWordingRenderer.renderResult(
-                    payload = p,
-                    patient = request.patient,
-                    institute = request.institute,
-                    doctor = request.doctor,
-                ).keyFacts
-            } ?: emptyList()
+            renderedWording?.keyFacts ?: emptyList()
         }
         if (facts.isNotEmpty()) {
-            val factsText = facts.joinToString("   ·   ") { "${it.first}: ${it.second}" }
-            val factsLayout = buildLayout(factsText, supportingPaint, contentWidth)
+            val factsBuilder = SpannableStringBuilder()
+            facts.forEachIndexed { index, (label, value) ->
+                if (index > 0) factsBuilder.append("   ·   ")
+                factsBuilder.append("$label: ")
+                val valStart = factsBuilder.length
+                factsBuilder.append(value)
+                factsBuilder.setSpan(StyleSpan(Typeface.BOLD), valStart, factsBuilder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                boldSpansApplied++
+            }
+            val factsLayout = buildLayout(factsBuilder, supportingPaint, contentWidth - 12)
             ensureSpace(factsLayout.height + 12f)
             if (writer != null) {
                 val bandRect = RectF(marginX, y, marginX + contentWidth, y + factsLayout.height + 8f)
@@ -393,7 +445,7 @@ class CertificatePdfGenerator(
                 factsLayout.draw(canvas)
                 canvas.restore()
             }
-            y += factsLayout.height + 12f
+            y += factsLayout.height + 12f + sectionExtra
         }
 
         // Zone C4: Identification Marks
@@ -415,23 +467,38 @@ class CertificatePdfGenerator(
         y += marksHeadingLayout.height + marksBodyLayout.height + 8f
         currentBodyEndY = y
 
-        // Zone D: Doctor Signature & Institutional Seal Block
-        val doctorLines = buildList {
-            add(request.doctor.fullName)
-            add(request.doctor.qualification)
-            if (!request.doctor.specialization.isNullOrBlank()) add(request.doctor.specialization)
-            add("${request.doctor.medicalCouncil} · Reg. No.: ${request.doctor.registrationNumber}")
-            if (!request.doctor.hprId.isNullOrBlank()) add("ABDM HPR ID: ${request.doctor.hprId}")
-        }.joinToString("\n")
-        val rightColWDoctor = (contentWidth * 0.50f).toInt()
-        val doctorLayout = buildLayout(doctorLines, supportingPaint, rightColWDoctor)
-        val sigTitleLayout = buildLayout("Signature of the Registered Medical Practitioner", supportingBoldPaint, rightColWDoctor)
-        val sigAreaHeight = 36f * scale
-        val sigBlockHeight = sigTitleLayout.height + sigAreaHeight + doctorLayout.height + 12f
+        // Zone D: Doctor Signature & Institutional Seal Block (content-aware placement)
+        val doctorSpannable = SpannableStringBuilder().apply {
+            val line1 = "${request.doctor.fullName}, ${request.doctor.qualification}".trim().trimEnd(',')
+            append(line1)
+            setSpan(StyleSpan(Typeface.BOLD), 0, line1.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(midnightBlue), 0, line1.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            boldSpansApplied++
+            if (!request.doctor.specialization.isNullOrBlank()) {
+                append("\nSpecialist in ${request.doctor.specialization.trim()}")
+            }
+            if (request.department != null) {
+                append("\nDepartment of ${request.department.name.trim()}")
+            }
+            append("\n${request.doctor.medicalCouncil}")
+            append("\nReg. No.: ${request.doctor.registrationNumber}")
+            if (!request.doctor.hprId.isNullOrBlank()) {
+                append("\nABDM HPR ID: ${request.doctor.hprId.trim()}")
+            }
+        }
+        val rightColWDoctor = (contentWidth * 0.56f).toInt()
+        val doctorInfoPaint = makeTextPaint(8.8f * scale, mutedGrey, bold = false)
+        val doctorLayout = buildLayout(doctorSpannable, doctorInfoPaint, rightColWDoctor)
+        val sigTitleLayout = buildLayout("Signature of the Registered Medical Practitioner", makeTextPaint(8.8f * scale, graphite, bold = true), rightColWDoctor)
+        val sigAreaHeight = 42f * scale
+        val sigRightHeight = sigTitleLayout.height + sigAreaHeight + doctorLayout.height + 10f
+        val sealBoxH = 50f * scale
+        val sigLeftHeight = (supportingBoldPaint.textSize * 2.6f) + sealBoxH + 10f
+        val sigBlockHeight = maxOf(sigRightHeight, sigLeftHeight)
 
-        if (y + sigBlockHeight > bottomLimit) {
+        if (y + sigGap + sigBlockHeight > bottomLimit) {
             startNewPage("Signature & Seal")
-            val contextText = "Certificate No.: ${request.certificateNumber} — ${request.patient.title} ${request.patient.fullName}"
+            val contextText = "Certificate No.: ${request.certificateNumber} — $patientFullLabel"
             drawWrappedLines(
                 text = contextText,
                 paint = supportingPaint,
@@ -448,9 +515,9 @@ class CertificatePdfGenerator(
             y += 10f
         }
 
-        val anchoredY = maxOf(y + 8f, bottomLimit - sigBlockHeight - 4f)
-        currentSigTopY = anchoredY
-        currentSigBottomY = anchoredY + sigBlockHeight
+        val sigStartY = y + if (currentHasContHeader) 8f else sigGap
+        currentSigTopY = sigStartY
+        currentSigBottomY = sigStartY + sigBlockHeight
         if (writer != null) {
             drawSignatureAndSealBlock(
                 canvas = canvas,
@@ -462,8 +529,9 @@ class CertificatePdfGenerator(
                 width = width,
                 baseMarginX = baseMarginX,
                 contentWidth = contentWidth,
-                yStart = anchoredY,
+                yStart = sigStartY,
                 sigAreaHeight = sigAreaHeight,
+                sealBoxH = sealBoxH,
                 supportingPaint = supportingPaint,
                 supportingBoldPaint = supportingBoldPaint,
                 linePaint = linePaint,
@@ -478,6 +546,8 @@ class CertificatePdfGenerator(
             logoAspectRect = recordedLogoRect,
             bodyFontSizePt = bodyFontPt,
             pages = pageTraces,
+            boldSpansApplied = boldSpansApplied,
+            vectorIconsDrawn = vectorIconsDrawn,
         )
     }
 
@@ -661,6 +731,20 @@ class CertificatePdfGenerator(
         val usedCustomHeader: Boolean,
         val usedLogo: Boolean,
         val logoRect: Rect?,
+        val vectorIconsDrawn: Int,
+    )
+
+    private enum class InfoIconType {
+        LOCATION,
+        PHONE,
+        EMAIL,
+        GLOBE,
+        REGISTRATION,
+    }
+
+    private data class InfoSegment(
+        val icon: InfoIconType,
+        val text: String,
     )
 
     private fun drawHeaderBlock(
@@ -699,19 +783,24 @@ class CertificatePdfGenerator(
             y += usedH + 6f
         }
 
-        val logoBitmap = decodeSafeBitmap(request.config.logoAssetSnapshotPath, 140, 100)
+        val logoBitmap = decodeSafeBitmap(request.config.logoAssetSnapshotPath, 220, 160)
         val usedLogo = logoBitmap != null
         var recordedLogoRect: Rect? = null
+        var iconsDrawn = 0
 
-        val infoLines = buildInstituteInfoLines(request)
-        val regLines = buildInstituteRegLines(request)
+        val isA5 = request.paperSize == PdfPaperSize.A5
+        val largeLogoW = if (isA5) 62f else 78f
+        val largeLogoH = if (isA5) 46f else 56f
+
+        val infoRows = buildInstituteInfoRows(request)
+        val regSegments = buildInstituteRegSegments(request)
 
         val endY = try {
             when (design) {
                 LetterheadDesign.TRADITIONAL_MEDICAL -> {
                     if (logoBitmap != null) {
-                        val logoBoxW = 68f * scale
-                        val logoBoxH = 40f * scale
+                        val logoBoxW = if (isA5) 68f else 84f
+                        val logoBoxH = if (isA5) 42f else 52f
                         val dest = fitAspectRect(
                             srcW = logoBitmap.width,
                             srcH = logoBitmap.height,
@@ -720,7 +809,6 @@ class CertificatePdfGenerator(
                             boxW = logoBoxW,
                             boxH = logoBoxH,
                         )
-                        // Center horizontally inside box
                         val wDiff = (logoBoxW - dest.width()) / 2f
                         val centered = Rect(
                             (dest.left + wDiff).toInt(),
@@ -730,21 +818,31 @@ class CertificatePdfGenerator(
                         )
                         recordedLogoRect = centered
                         if (drawContent) canvas.drawBitmap(logoBitmap, null, centered, null)
-                        y += logoBoxH + 4f
+                        y += logoBoxH + 5f
                     }
                     val tradTitlePaint = makeTextPaint(instTitlePaint.textSize + 1.5f, midnightBlue, bold = true)
-                    val combinedInfo = if (regLines.isNotBlank()) "$infoLines\n$regLines" else infoLines
                     val titleLayout = buildLayout(request.institute.name, tradTitlePaint, contentWidth, Layout.Alignment.ALIGN_CENTER)
-                    val infoLayout = buildLayout(combinedInfo, supportingPaint, contentWidth, Layout.Alignment.ALIGN_CENTER)
                     if (drawContent) {
                         canvas.save()
                         canvas.translate(marginX, y)
                         titleLayout.draw(canvas)
-                        canvas.translate(0f, titleLayout.height + 2f)
-                        infoLayout.draw(canvas)
                         canvas.restore()
                     }
-                    y += titleLayout.height + infoLayout.height + 8f
+                    y += titleLayout.height + 4f
+                    val allRows = if (regSegments.isNotEmpty()) infoRows + listOf(regSegments) else infoRows
+                    val (infoBottomY, drawnCount) = drawVectorInfoRows(
+                        canvas = canvas,
+                        drawContent = drawContent,
+                        rows = allRows,
+                        paint = supportingPaint,
+                        iconColor = midnightBlue,
+                        startX = marginX,
+                        maxWidth = contentWidth.toFloat(),
+                        yStart = y,
+                        centered = true,
+                    )
+                    iconsDrawn += drawnCount
+                    y = infoBottomY + 6f
                     if (drawContent) {
                         val doubleRule = Paint(headerRulePaint).apply { color = midnightBlue; strokeWidth = 1.4f }
                         val thinRule = Paint(headerRulePaint).apply { color = borderGrey; strokeWidth = 0.6f }
@@ -755,28 +853,37 @@ class CertificatePdfGenerator(
                 }
 
                 LetterheadDesign.MINIMAL -> {
-                    val logoBoxW = 54f * scale
-                    val logoBoxH = 40f * scale
-                    val logoOffset = if (logoBitmap != null) logoBoxW + 10f else 0f
+                    val logoBoxW = if (isA5) 58f else 72f
+                    val logoBoxH = if (isA5) 42f else 52f
+                    val logoOffset = if (logoBitmap != null) logoBoxW + 12f else 0f
                     if (logoBitmap != null) {
                         val dest = fitAspectRect(logoBitmap.width, logoBitmap.height, marginX, y, logoBoxW, logoBoxH)
                         recordedLogoRect = dest
                         if (drawContent) canvas.drawBitmap(logoBitmap, null, dest, null)
                     }
                     val textWidth = (contentWidth - logoOffset).toInt().coerceAtLeast(80)
-                    val combinedInfo = if (regLines.isNotBlank()) "$infoLines\n$regLines" else infoLines
                     val minTitlePaint = makeTextPaint(instTitlePaint.textSize, graphite, bold = true)
                     val instNameLayout = buildLayout(request.institute.name, minTitlePaint, textWidth)
-                    val infoLayout = buildLayout(combinedInfo, supportingPaint, textWidth)
                     if (drawContent) {
                         canvas.save()
                         canvas.translate(marginX + logoOffset, y)
                         instNameLayout.draw(canvas)
-                        canvas.translate(0f, instNameLayout.height + 2f)
-                        infoLayout.draw(canvas)
                         canvas.restore()
                     }
-                    val blockHeight = maxOf(if (logoBitmap != null) logoBoxH else 0f, instNameLayout.height + infoLayout.height + 4f)
+                    val allRows = if (regSegments.isNotEmpty()) infoRows + listOf(regSegments) else infoRows
+                    val (infoBottomY, drawnCount) = drawVectorInfoRows(
+                        canvas = canvas,
+                        drawContent = drawContent,
+                        rows = allRows,
+                        paint = supportingPaint,
+                        iconColor = graphite,
+                        startX = marginX + logoOffset,
+                        maxWidth = textWidth.toFloat(),
+                        yStart = y + instNameLayout.height + 3f,
+                        centered = false,
+                    )
+                    iconsDrawn += drawnCount
+                    val blockHeight = maxOf(if (logoBitmap != null) logoBoxH else 0f, infoBottomY - y + 2f)
                     y += blockHeight + 6f
                     if (drawContent) {
                         val subtleRule = Paint(headerRulePaint).apply { color = borderGrey; strokeWidth = 0.6f }
@@ -787,32 +894,65 @@ class CertificatePdfGenerator(
 
                 LetterheadDesign.MODERN_MEDICAL -> {
                     val barOffset = 10f
-                    val logoBoxW = 58f * scale
-                    val logoBoxH = 42f * scale
-                    val logoOffset = if (logoBitmap != null) logoBoxW + 10f else 0f
-                    if (logoBitmap != null) {
-                        val dest = fitAspectRect(logoBitmap.width, logoBitmap.height, marginX + barOffset, y + 4f, logoBoxW, logoBoxH)
-                        recordedLogoRect = dest
-                        if (drawContent) canvas.drawBitmap(logoBitmap, null, dest, null)
-                    }
+                    val logoOffset = if (logoBitmap != null) largeLogoW + 12f else 0f
                     val textWidth = (contentWidth - barOffset - logoOffset - 8f).toInt().coerceAtLeast(80)
-                    val combinedInfo = if (regLines.isNotBlank()) "$infoLines\n$regLines" else infoLines
                     val modTitlePaint = makeTextPaint(instTitlePaint.textSize, clinicalBlue, bold = true)
                     val instNameLayout = buildLayout(request.institute.name, modTitlePaint, textWidth)
-                    val infoLayout = buildLayout(combinedInfo, supportingPaint, textWidth)
-                    val blockHeight = maxOf(if (logoBitmap != null) logoBoxH + 8f else 0f, instNameLayout.height + infoLayout.height + 10f)
-                    if (drawContent) {
+                    val allRows = if (regSegments.isNotEmpty()) infoRows + listOf(regSegments) else infoRows
+                    val (measuredInfoBottomY, _) = drawVectorInfoRows(
+                        canvas = canvas,
+                        drawContent = false,
+                        rows = allRows,
+                        paint = supportingPaint,
+                        iconColor = clinicalBlue,
+                        startX = marginX + barOffset + logoOffset,
+                        maxWidth = textWidth.toFloat(),
+                        yStart = y + 4f + instNameLayout.height + 3f,
+                        centered = false,
+                    )
+                    val textHeight = (measuredInfoBottomY - y) + 4f
+                    val blockHeight = maxOf(if (logoBitmap != null) largeLogoH + 10f else 0f, textHeight)
+                    if (logoBitmap != null) {
+                        val dest = fitAspectRect(
+                            logoBitmap.width,
+                            logoBitmap.height,
+                            marginX + barOffset,
+                            y + (blockHeight - largeLogoH) / 2f,
+                            largeLogoW,
+                            largeLogoH,
+                        )
+                        recordedLogoRect = dest
+                        if (drawContent) {
+                            val bgPaint = Paint().apply { color = iceSurface; isAntiAlias = true }
+                            canvas.drawRect(marginX, y, rightEdge, y + blockHeight, bgPaint)
+                            val accentBarPaint = Paint().apply { color = aquaAccent; isAntiAlias = true }
+                            canvas.drawRect(marginX, y, marginX + 4f, y + blockHeight, accentBarPaint)
+                            canvas.drawBitmap(logoBitmap, null, dest, null)
+                        }
+                    } else if (drawContent) {
                         val bgPaint = Paint().apply { color = iceSurface; isAntiAlias = true }
                         canvas.drawRect(marginX, y, rightEdge, y + blockHeight, bgPaint)
                         val accentBarPaint = Paint().apply { color = aquaAccent; isAntiAlias = true }
                         canvas.drawRect(marginX, y, marginX + 4f, y + blockHeight, accentBarPaint)
+                    }
+                    if (drawContent) {
                         canvas.save()
                         canvas.translate(marginX + barOffset + logoOffset, y + 4f)
                         instNameLayout.draw(canvas)
-                        canvas.translate(0f, instNameLayout.height + 2f)
-                        infoLayout.draw(canvas)
                         canvas.restore()
                     }
+                    val (_, drawnCount) = drawVectorInfoRows(
+                        canvas = canvas,
+                        drawContent = drawContent,
+                        rows = allRows,
+                        paint = supportingPaint,
+                        iconColor = clinicalBlue,
+                        startX = marginX + barOffset + logoOffset,
+                        maxWidth = textWidth.toFloat(),
+                        yStart = y + 4f + instNameLayout.height + 3f,
+                        centered = false,
+                    )
+                    iconsDrawn += drawnCount
                     y += blockHeight + 6f
                     if (drawContent) {
                         val aquaRule = Paint(headerRulePaint).apply { color = aquaAccent; strokeWidth = 1.0f }
@@ -822,46 +962,62 @@ class CertificatePdfGenerator(
                 }
 
                 LetterheadDesign.HOSPITAL_PROFESSIONAL -> {
-                    val logoBoxW = 58f * scale
-                    val logoBoxH = 44f * scale
-                    val logoOffset = if (logoBitmap != null) logoBoxW + 10f else 0f
+                    val logoOffset = if (logoBitmap != null) largeLogoW + 12f else 0f
                     if (logoBitmap != null) {
-                        val dest = fitAspectRect(logoBitmap.width, logoBitmap.height, marginX + 2f, y + 2f, logoBoxW - 4f, logoBoxH - 4f)
+                        val dest = fitAspectRect(logoBitmap.width, logoBitmap.height, marginX + 3f, y + 3f, largeLogoW - 6f, largeLogoH - 6f)
                         recordedLogoRect = dest
                         if (drawContent) {
                             val boxBg = Paint().apply { color = iceSurface; isAntiAlias = true }
                             val boxStroke = Paint().apply { color = borderGrey; style = Paint.Style.STROKE; strokeWidth = 0.7f; isAntiAlias = true }
-                            canvas.drawRect(marginX, y, marginX + logoBoxW, y + logoBoxH, boxBg)
-                            canvas.drawRect(marginX, y, marginX + logoBoxW, y + logoBoxH, boxStroke)
+                            canvas.drawRect(marginX, y, marginX + largeLogoW, y + largeLogoH, boxBg)
+                            canvas.drawRect(marginX, y, marginX + largeLogoW, y + largeLogoH, boxStroke)
                             canvas.drawBitmap(logoBitmap, null, dest, null)
                         }
                     }
                     val remainingW = (contentWidth - logoOffset).toInt().coerceAtLeast(100)
-                    val useTwoCols = remainingW >= 340 && regLines.isNotBlank()
-                    val leftTextW = if (useTwoCols) (remainingW * 0.62f).toInt() else remainingW
-                    val rightTextW = (remainingW - leftTextW - 8).coerceAtLeast(80)
+                    val useTwoCols = remainingW >= 340 && regSegments.isNotEmpty()
+                    val leftTextW = if (useTwoCols) (remainingW * 0.64f).toInt() else remainingW
+                    val rightTextW = (remainingW - leftTextW - 10).coerceAtLeast(80)
 
                     val hospTitlePaint = makeTextPaint(instTitlePaint.textSize, midnightBlue, bold = true)
                     val instNameLayout = buildLayout(request.institute.name.uppercase(Locale.ENGLISH), hospTitlePaint, leftTextW)
-                    val leftInfoLayout = buildLayout(if (useTwoCols) infoLines else if (regLines.isNotBlank()) "$infoLines\n$regLines" else infoLines, supportingPaint, leftTextW)
-                    val rightRegLayout = if (useTwoCols) buildLayout(regLines, supportingPaint, rightTextW, Layout.Alignment.ALIGN_OPPOSITE) else null
-
                     if (drawContent) {
                         canvas.save()
                         canvas.translate(marginX + logoOffset, y)
                         instNameLayout.draw(canvas)
-                        canvas.translate(0f, instNameLayout.height + 2f)
-                        leftInfoLayout.draw(canvas)
                         canvas.restore()
-                        if (rightRegLayout != null) {
-                            canvas.save()
-                            canvas.translate(rightEdge - rightTextW, y + 2f)
-                            rightRegLayout.draw(canvas)
-                            canvas.restore()
-                        }
                     }
-                    val textH = maxOf(instNameLayout.height + leftInfoLayout.height + 4f, rightRegLayout?.height?.toFloat() ?: 0f)
-                    val blockHeight = maxOf(if (logoBitmap != null) logoBoxH else 0f, textH)
+                    val leftRows = if (useTwoCols || regSegments.isEmpty()) infoRows else infoRows + listOf(regSegments)
+                    val (leftBottomY, leftIcons) = drawVectorInfoRows(
+                        canvas = canvas,
+                        drawContent = drawContent,
+                        rows = leftRows,
+                        paint = supportingPaint,
+                        iconColor = midnightBlue,
+                        startX = marginX + logoOffset,
+                        maxWidth = leftTextW.toFloat(),
+                        yStart = y + instNameLayout.height + 3f,
+                        centered = false,
+                    )
+                    iconsDrawn += leftIcons
+                    var rightBottomY = y
+                    if (useTwoCols) {
+                        val (rbY, rightIcons) = drawVectorInfoRows(
+                            canvas = canvas,
+                            drawContent = drawContent,
+                            rows = listOf(regSegments),
+                            paint = supportingPaint,
+                            iconColor = midnightBlue,
+                            startX = rightEdge - rightTextW,
+                            maxWidth = rightTextW.toFloat(),
+                            yStart = y + 2f,
+                            centered = false,
+                        )
+                        rightBottomY = rbY
+                        iconsDrawn += rightIcons
+                    }
+                    val textH = maxOf(leftBottomY - y, rightBottomY - y) + 4f
+                    val blockHeight = maxOf(if (logoBitmap != null) largeLogoH else 0f, textH)
                     y += blockHeight + 8f
                     if (drawContent) {
                         val primaryRule = Paint(headerRulePaint).apply { color = midnightBlue; strokeWidth = 1.4f }
@@ -873,21 +1029,34 @@ class CertificatePdfGenerator(
                 }
 
                 LetterheadDesign.CLINICAL_BLUE -> {
-                    val logoBoxW = 58f * scale
-                    val logoBoxH = 42f * scale
-                    val logoOffset = if (logoBitmap != null) logoBoxW + 10f else 0f
-                    if (logoBitmap != null) {
-                        val dest = fitAspectRect(logoBitmap.width, logoBitmap.height, marginX + 2f, y + 4f, logoBoxW - 4f, logoBoxH - 4f)
-                        recordedLogoRect = dest
-                        if (drawContent) {
-                            canvas.drawBitmap(logoBitmap, null, dest, null)
-                        }
-                    }
+                    val logoOffset = if (logoBitmap != null) largeLogoW + 12f else 0f
                     val textWidth = (contentWidth - logoOffset - 8f).toInt().coerceAtLeast(80)
-                    val combinedInfo = if (regLines.isNotBlank()) "$infoLines\n$regLines" else infoLines
                     val instNameLayout = buildLayout(request.institute.name, instTitlePaint, textWidth)
-                    val infoLayout = buildLayout(combinedInfo, supportingPaint, textWidth)
-                    val blockHeight = maxOf(if (logoBitmap != null) logoBoxH + 4f else 0f, instNameLayout.height + infoLayout.height + 8f)
+                    val allRows = if (regSegments.isNotEmpty()) infoRows + listOf(regSegments) else infoRows
+                    val (measuredInfoBottomY, _) = drawVectorInfoRows(
+                        canvas = canvas,
+                        drawContent = false,
+                        rows = allRows,
+                        paint = supportingPaint,
+                        iconColor = clinicalBlue,
+                        startX = marginX + logoOffset,
+                        maxWidth = textWidth.toFloat(),
+                        yStart = y + 2f + instNameLayout.height + 3f,
+                        centered = false,
+                    )
+                    val textHeight = (measuredInfoBottomY - y) + 4f
+                    val blockHeight = maxOf(if (logoBitmap != null) largeLogoH + 6f else 0f, textHeight)
+                    if (logoBitmap != null) {
+                        val dest = fitAspectRect(
+                            logoBitmap.width,
+                            logoBitmap.height,
+                            marginX + 2f,
+                            y + (blockHeight - largeLogoH) / 2f,
+                            largeLogoW - 4f,
+                            largeLogoH - 4f,
+                        )
+                        recordedLogoRect = dest
+                    }
                     if (drawContent) {
                         val headerTint = Paint().apply { color = iceSurface; isAntiAlias = true }
                         canvas.drawRect(0f, 4.5f, width.toFloat(), y + blockHeight + 4f, headerTint)
@@ -897,13 +1066,23 @@ class CertificatePdfGenerator(
                         canvas.save()
                         canvas.translate(marginX + logoOffset, y + 2f)
                         instNameLayout.draw(canvas)
-                        canvas.translate(0f, instNameLayout.height + 2f)
-                        infoLayout.draw(canvas)
                         canvas.restore()
                     }
-                    y += blockHeight + 6f
+                    val (_, drawnCount) = drawVectorInfoRows(
+                        canvas = canvas,
+                        drawContent = drawContent,
+                        rows = allRows,
+                        paint = supportingPaint,
+                        iconColor = clinicalBlue,
+                        startX = marginX + logoOffset,
+                        maxWidth = textWidth.toFloat(),
+                        yStart = y + 2f + instNameLayout.height + 3f,
+                        centered = false,
+                    )
+                    iconsDrawn += drawnCount
+                    y += blockHeight + 5f
                     if (drawContent) canvas.drawLine(marginX, y, rightEdge, y, headerRulePaint)
-                    y + 10f
+                    y + 6f
                 }
             }
         } finally {
@@ -915,6 +1094,7 @@ class CertificatePdfGenerator(
             usedCustomHeader = usedCustomHeader,
             usedLogo = usedLogo,
             logoRect = recordedLogoRect,
+            vectorIconsDrawn = iconsDrawn,
         )
     }
 
@@ -965,24 +1145,229 @@ class CertificatePdfGenerator(
         return y
     }
 
-    private fun buildInstituteInfoLines(request: PdfGenerationRequest): String = buildList {
-        add(request.institute.address)
-        val contactLine = buildList {
-            add("Contact: ${request.institute.contactNumber}")
-            request.institute.email?.takeIf { it.isNotBlank() }?.let { add("Email: $it") }
-            request.institute.website?.takeIf { it.isNotBlank() }?.let { add(it) }
-        }.joinToString("  ·  ")
-        add(contactLine)
-    }.joinToString("\n")
+    private fun buildInstituteInfoRows(request: PdfGenerationRequest): List<List<InfoSegment>> {
+        val rows = mutableListOf<List<InfoSegment>>()
+        if (request.institute.address.isNotBlank()) {
+            rows += listOf(InfoSegment(InfoIconType.LOCATION, request.institute.address.trim()))
+        }
+        val contactRow = buildList {
+            if (request.institute.contactNumber.isNotBlank()) {
+                add(InfoSegment(InfoIconType.PHONE, request.institute.contactNumber.trim()))
+            }
+            request.institute.email?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                add(InfoSegment(InfoIconType.EMAIL, it))
+            }
+            request.institute.website?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                add(InfoSegment(InfoIconType.GLOBE, it))
+            }
+        }
+        if (contactRow.isNotEmpty()) {
+            rows += contactRow
+        }
+        return rows
+    }
 
-    private fun buildInstituteRegLines(request: PdfGenerationRequest): String = buildList {
-        request.department?.let { add("Department: ${it.name}") }
-        val regExtras = listOfNotNull(
-            request.institute.hfrId?.takeIf { it.isNotBlank() }?.let { "HFR ID: $it" },
-            request.institute.ceaNumber?.takeIf { it.isNotBlank() }?.let { "CEA Reg: $it" },
-        )
-        if (regExtras.isNotEmpty()) add(regExtras.joinToString("  ·  "))
-    }.joinToString("  ·  ")
+    private fun buildInstituteRegSegments(request: PdfGenerationRequest): List<InfoSegment> = buildList {
+        request.institute.hfrId?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            add(InfoSegment(InfoIconType.REGISTRATION, "HFR ID: $it"))
+        }
+        request.institute.ceaNumber?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            add(InfoSegment(InfoIconType.REGISTRATION, "CEA Reg: $it"))
+        }
+    }
+
+    private fun drawVectorInfoRows(
+        canvas: Canvas,
+        drawContent: Boolean,
+        rows: List<List<InfoSegment>>,
+        paint: TextPaint,
+        iconColor: Int,
+        startX: Float,
+        maxWidth: Float,
+        yStart: Float,
+        centered: Boolean,
+    ): Pair<Float, Int> {
+        var y = yStart
+        var iconsDrawn = 0
+        val iconSize = (paint.textSize * 0.92f).coerceIn(7.5f, 10f)
+        val iconTextGap = 4f
+        val segmentGap = 11f
+        val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = iconColor
+            style = Paint.Style.STROKE
+            strokeWidth = 0.85f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        // Flow-wrap multi-segment rows that exceed maxWidth
+        val wrappedLines = mutableListOf<List<InfoSegment>>()
+        rows.forEach { row ->
+            if (row.size == 1) {
+                wrappedLines += row
+            } else {
+                var currentLine = mutableListOf<InfoSegment>()
+                var currentW = 0f
+                row.forEach { seg ->
+                    val segW = iconSize + iconTextGap + paint.measureText(seg.text)
+                    val needed = if (currentLine.isEmpty()) segW else currentW + segmentGap + segW
+                    if (currentLine.isNotEmpty() && needed > maxWidth) {
+                        wrappedLines += currentLine
+                        currentLine = mutableListOf(seg)
+                        currentW = segW
+                    } else {
+                        currentLine += seg
+                        currentW = needed
+                    }
+                }
+                if (currentLine.isNotEmpty()) wrappedLines += currentLine
+            }
+        }
+
+        wrappedLines.forEach { line ->
+            if (line.size == 1) {
+                val seg = line.first()
+                val textW = (maxWidth - iconSize - iconTextGap).toInt().coerceAtLeast(40)
+                val layout = buildLayout(
+                    text = seg.text,
+                    paint = paint,
+                    width = textW,
+                    alignment = if (centered) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL,
+                )
+                val rowX = if (centered) {
+                    val lineActualW = minOf(maxWidth, iconSize + iconTextGap + paint.measureText(seg.text))
+                    startX + ((maxWidth - lineActualW) / 2f).coerceAtLeast(0f)
+                } else {
+                    startX
+                }
+                if (drawContent) {
+                    drawInfoVectorIcon(
+                        canvas = canvas,
+                        type = seg.icon,
+                        x = rowX,
+                        y = y + (paint.textSize - iconSize) * 0.45f,
+                        size = iconSize,
+                        paint = iconPaint,
+                    )
+                    canvas.save()
+                    if (centered && layout.lineCount == 1) {
+                        canvas.translate(rowX + iconSize + iconTextGap, y)
+                        val singleLayout = buildLayout(seg.text, paint, textW, Layout.Alignment.ALIGN_NORMAL)
+                        singleLayout.draw(canvas)
+                    } else {
+                        canvas.translate(startX + iconSize + iconTextGap, y)
+                        layout.draw(canvas)
+                    }
+                    canvas.restore()
+                }
+                iconsDrawn++
+                y += layout.height + 2.5f
+            } else {
+                val totalW = line.sumOf { (iconSize + iconTextGap + paint.measureText(it.text)).toDouble() }.toFloat() +
+                    segmentGap * (line.size - 1)
+                var curX = if (centered) startX + ((maxWidth - totalW) / 2f).coerceAtLeast(0f) else startX
+                val lineHeight = paint.textSize * 1.25f
+                line.forEach { seg ->
+                    if (drawContent) {
+                        drawInfoVectorIcon(
+                            canvas = canvas,
+                            type = seg.icon,
+                            x = curX,
+                            y = y + (paint.textSize - iconSize) * 0.45f,
+                            size = iconSize,
+                            paint = iconPaint,
+                        )
+                        val segLayout = buildLayout(seg.text, paint, (maxWidth - iconSize - iconTextGap).toInt().coerceAtLeast(30))
+                        canvas.save()
+                        canvas.translate(curX + iconSize + iconTextGap, y)
+                        segLayout.draw(canvas)
+                        canvas.restore()
+                    }
+                    iconsDrawn++
+                    curX += iconSize + iconTextGap + paint.measureText(seg.text) + segmentGap
+                }
+                y += lineHeight + 2.5f
+            }
+        }
+        return y to iconsDrawn
+    }
+
+    private fun drawInfoVectorIcon(
+        canvas: Canvas,
+        type: InfoIconType,
+        x: Float,
+        y: Float,
+        size: Float,
+        paint: Paint,
+    ) {
+        val cx = x + size / 2f
+        val cy = y + size / 2f
+        when (type) {
+            InfoIconType.LOCATION -> {
+                val path = Path().apply {
+                    moveTo(cx, y + size * 0.95f)
+                    cubicTo(x + size * 0.12f, y + size * 0.56f, x + size * 0.15f, y + size * 0.08f, cx, y + size * 0.08f)
+                    cubicTo(x + size * 0.85f, y + size * 0.08f, x + size * 0.88f, y + size * 0.56f, cx, y + size * 0.95f)
+                    close()
+                }
+                canvas.drawPath(path, paint)
+                canvas.drawCircle(cx, y + size * 0.38f, size * 0.12f, paint)
+            }
+            InfoIconType.PHONE -> {
+                val path = Path().apply {
+                    moveTo(x + size * 0.22f, y + size * 0.15f)
+                    lineTo(x + size * 0.38f, y + size * 0.15f)
+                    lineTo(x + size * 0.43f, y + size * 0.36f)
+                    lineTo(x + size * 0.32f, y + size * 0.46f)
+                    quadTo(x + size * 0.42f, y + size * 0.62f, x + size * 0.55f, y + size * 0.68f)
+                    lineTo(x + size * 0.65f, y + size * 0.57f)
+                    lineTo(x + size * 0.85f, y + size * 0.62f)
+                    lineTo(x + size * 0.85f, y + size * 0.79f)
+                    quadTo(x + size * 0.75f, y + size * 0.92f, x + size * 0.52f, y + size * 0.82f)
+                    quadTo(x + size * 0.18f, y + size * 0.62f, x + size * 0.15f, y + size * 0.28f)
+                    close()
+                }
+                canvas.drawPath(path, paint)
+            }
+            InfoIconType.EMAIL -> {
+                val top = y + size * 0.2f
+                val bottom = y + size * 0.82f
+                val left = x + size * 0.08f
+                val right = x + size * 0.92f
+                canvas.drawRect(left, top, right, bottom, paint)
+                val flap = Path().apply {
+                    moveTo(left, top)
+                    lineTo(cx, y + size * 0.54f)
+                    lineTo(right, top)
+                }
+                canvas.drawPath(flap, paint)
+            }
+            InfoIconType.GLOBE -> {
+                val r = size * 0.42f
+                canvas.drawCircle(cx, cy, r, paint)
+                canvas.drawLine(cx - r, cy, cx + r, cy, paint)
+                canvas.drawOval(RectF(cx - r * 0.48f, cy - r, cx + r * 0.48f, cy + r), paint)
+            }
+            InfoIconType.REGISTRATION -> {
+                val shield = Path().apply {
+                    moveTo(cx, y + size * 0.08f)
+                    lineTo(x + size * 0.86f, y + size * 0.22f)
+                    lineTo(x + size * 0.82f, y + size * 0.62f)
+                    quadTo(cx, y + size * 0.92f, cx, y + size * 0.94f)
+                    quadTo(cx, y + size * 0.92f, x + size * 0.18f, y + size * 0.62f)
+                    lineTo(x + size * 0.14f, y + size * 0.22f)
+                    close()
+                }
+                canvas.drawPath(shield, paint)
+                val check = Path().apply {
+                    moveTo(x + size * 0.34f, y + size * 0.50f)
+                    lineTo(x + size * 0.46f, y + size * 0.63f)
+                    lineTo(x + size * 0.68f, y + size * 0.38f)
+                }
+                canvas.drawPath(check, paint)
+            }
+        }
+    }
 
     private fun drawSignatureAndSealBlock(
         canvas: Canvas,
@@ -996,11 +1381,12 @@ class CertificatePdfGenerator(
         contentWidth: Int,
         yStart: Float,
         sigAreaHeight: Float,
+        sealBoxH: Float,
         supportingPaint: TextPaint,
         supportingBoldPaint: TextPaint,
         linePaint: Paint,
     ) {
-        val leftColW = (contentWidth * 0.42f).toInt()
+        val leftColW = (contentWidth * 0.40f).toInt()
         val sealText = buildString {
             append("Date: $issueDateStr")
             request.config.place?.trim()?.takeIf { it.isNotEmpty() }?.let { append("\nPlace: $it") }
@@ -1012,8 +1398,7 @@ class CertificatePdfGenerator(
         canvas.restore()
 
         val sealBoxTop = yStart + leftLayout.height + 6f
-        val sealBoxW = minOf(leftColW.toFloat() * 0.88f, 150f)
-        val sealBoxH = 40f
+        val sealBoxW = minOf(leftColW.toFloat() * 0.92f, 175f)
         val sealStroke = Paint(linePaint).apply {
             color = borderGrey
             style = Paint.Style.STROKE
@@ -1068,8 +1453,43 @@ class CertificatePdfGenerator(
         canvas.restore()
     }
 
+    private fun buildStyledParagraph(
+        paragraph: String,
+        styledParagraphs: List<StyledParagraph>,
+        patientFullLabel: String,
+    ): Pair<CharSequence, Int> {
+        val matched = styledParagraphs.firstOrNull { it.text == paragraph }
+        if (matched != null && matched.boldRanges.isNotEmpty()) {
+            val builder = SpannableStringBuilder(paragraph)
+            var count = 0
+            matched.boldRanges.forEach { range ->
+                val start = range.first.coerceIn(0, paragraph.length)
+                val end = (range.last + 1).coerceIn(start, paragraph.length)
+                if (end > start) {
+                    builder.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    count++
+                }
+            }
+            return builder to count
+        }
+        if (patientFullLabel.isNotBlank()) {
+            val idx = paragraph.indexOf(patientFullLabel)
+            if (idx >= 0) {
+                val builder = SpannableStringBuilder(paragraph)
+                builder.setSpan(
+                    StyleSpan(Typeface.BOLD),
+                    idx,
+                    idx + patientFullLabel.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                return builder to 1
+            }
+        }
+        return paragraph to 0
+    }
+
     private inline fun drawWrappedLines(
-        text: String,
+        text: CharSequence,
         paint: TextPaint,
         width: Int,
         marginX: Float,
@@ -1080,9 +1500,9 @@ class CertificatePdfGenerator(
         setY: (Float) -> Unit,
         onNewPage: () -> Unit,
     ) {
-        val clean = text.trim()
-        if (clean.isEmpty()) return
-        val layout = buildLayout(clean, paint, width)
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val layout = buildLayout(trimmed, paint, width)
         var y = getY()
         if (y + layout.height <= bottomLimit) {
             if (draw) {
@@ -1119,9 +1539,12 @@ class CertificatePdfGenerator(
                 continue
             }
             val startChar = layout.getLineStart(startLine)
-            val endChar = layout.getLineEnd(endLine - 1)
-            val sliceText = clean.substring(startChar, endChar).trimEnd()
-            if (sliceText.isNotEmpty()) {
+            var endChar = layout.getLineEnd(endLine - 1)
+            while (endChar > startChar && trimmed[endChar - 1].isWhitespace()) {
+                endChar--
+            }
+            if (endChar > startChar) {
+                val sliceText = trimmed.subSequence(startChar, endChar)
                 val sliceLayout = buildLayout(sliceText, paint, width)
                 if (draw) {
                     val c = getCanvas()
@@ -1209,7 +1632,7 @@ class CertificatePdfGenerator(
         }
 
     private fun buildLayout(
-        text: String,
+        text: CharSequence,
         paint: TextPaint,
         width: Int,
         alignment: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL,

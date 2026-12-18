@@ -446,4 +446,120 @@ class LetterheadAndPdfBrandingTest {
         assertNotNull(lastPage.signatureTopY)
         assertTrue(lastPage.signatureBottomY!! <= lastPage.footerTopY)
     }
+
+    @Test
+    fun contentAwareCompositionClinicalBoldingAndVectorIconsWorkCorrectly() {
+        val wideLogo = InstituteMediaAssetManager.importFromBytes(context, createTestPngBytes(240, 60), InstituteAssetKind.LOGO).getOrThrow()
+        val patientSnap = PatientSnapshot(
+            id = 1L,
+            title = "Mr.",
+            fullName = "Vikram Joshi",
+            dobOrAge = "40 yrs",
+            primaryContact = "9876543210",
+            identificationMark1 = "Mole on left temple",
+            identificationMark2 = "Scar on right elbow",
+        )
+        val doctorSnap = DoctorSnapshot(
+            id = 1L,
+            fullName = "Dr. Neha Kapoor",
+            qualification = "MBBS, MD",
+            specialization = "General Medicine",
+            medicalCouncil = "Delhi Medical Council",
+            registrationNumber = "DMC-34567",
+            hprId = "HPR-998877",
+            signatureMode = "MANUAL_PRINT_AND_SIGN",
+        )
+        val instSnap = InstituteSnapshot(
+            id = 1L,
+            name = "Apex Clinical Centre",
+            address = "100 Health Avenue, Bengaluru",
+            contactNumber = "+91 80 2222 3333",
+            hfrId = "HFR-100",
+            ceaNumber = "CEA-200",
+            email = "desk@apex.org",
+            website = "www.apex.org",
+            logoPath = wideLogo,
+            letterheadId = LetterheadDesign.CLINICAL_BLUE.id,
+        )
+
+        val today = LocalDate.now().toString()
+        val leavePayload = MedicalLeavePayload(
+            examinationDate = today,
+            clinicalFindings = "Enteric Fever",
+            restStartDate = today,
+            restEndDate = LocalDate.now().plusDays(4).toString(),
+            includeDiagnosis = true,
+        )
+        val renderedWithDiag = com.certq.core.domain.model.CertificateWordingRenderer.renderResult(
+            payload = leavePayload,
+            patient = patientSnap,
+            institute = instSnap,
+            doctor = doctorSnap,
+        )
+        assertTrue(renderedWithDiag.styledParagraphs.isNotEmpty())
+        assertTrue(renderedWithDiag.styledParagraphs.sumOf { it.boldRanges.size } >= 3)
+        assertTrue(renderedWithDiag.fullWording.contains("Enteric Fever"))
+
+        val leaveNoDiag = leavePayload.copy(includeDiagnosis = false)
+        val renderedNoDiag = com.certq.core.domain.model.CertificateWordingRenderer.renderResult(
+            payload = leaveNoDiag,
+            patient = patientSnap,
+            institute = instSnap,
+            doctor = doctorSnap,
+        )
+        assertFalse(renderedNoDiag.fullWording.contains("Enteric Fever"))
+
+        val req = PdfGenerationRequest(
+            certificateNumber = "CERTQ-2026-0101",
+            certificateType = CertificateType.MEDICAL_LEAVE,
+            issuedAtMillis = System.currentTimeMillis(),
+            paperSize = PdfPaperSize.A4,
+            wordingText = renderedWithDiag.fullWording,
+            payload = leavePayload,
+            patient = patientSnap,
+            doctor = doctorSnap,
+            institute = instSnap,
+            department = DepartmentSnapshot(1L, "Internal Medicine"),
+            config = IssuanceConfigSnapshot(
+                allocatedNumber = "CERTQ-2026-0101",
+                prefix = "CERTQ",
+                includeYear = true,
+                resetAnnually = true,
+                paperSize = "A4",
+                logoAssetSnapshotPath = wideLogo,
+                keyFacts = renderedWithDiag.keyFacts,
+            ),
+        )
+        val outFile = File(context.cacheDir, "trace_3d2_balanced.pdf")
+        val (_, trace) = pdfGenerator.generateToFileWithTrace(req, outFile).getOrThrow()
+
+        assertEquals("Expected 1 page but got ${trace.pages}", 1, trace.pages.size)
+        val p1 = trace.pages.first()
+        // Signature must follow content with deliberate spacing, NOT be pinned to the bottom of A4
+        assertTrue(
+            "Signature should stay visually connected to body (gap=${p1.signatureTopY!! - p1.bodyEndY})",
+            (p1.signatureTopY!! - p1.bodyEndY) <= 36f,
+        )
+        assertTrue(p1.signatureBottomY!! <= p1.footerTopY)
+        assertTrue("Bold clinical spans must be applied", trace.boldSpansApplied >= 4)
+        assertTrue("Vector info icons must be drawn in institute header", trace.vectorIconsDrawn >= 4)
+        assertTrue("A4 wide logo should be substantially larger (>=65pt)", trace.logoAspectRect!!.width() >= 65)
+
+        // On Legal paper (1008pt tall), surplus is large; signature must follow content, NOT anchor to bottom
+        val legalOut = File(context.cacheDir, "trace_3d2_legal.pdf")
+        val (_, legalTrace) = pdfGenerator.generateToFileWithTrace(
+            req.copy(paperSize = PdfPaperSize.LEGAL),
+            legalOut,
+        ).getOrThrow()
+        assertEquals(1, legalTrace.pages.size)
+        val legalP1 = legalTrace.pages.first()
+        assertTrue(
+            "Signature must not be pinned to bottom on Legal page (footerGap=${legalP1.footerTopY - legalP1.signatureBottomY!!})",
+            (legalP1.footerTopY - legalP1.signatureBottomY!!) > 80f,
+        )
+        assertTrue(
+            "Signature must stay connected to body on Legal page (bodyGap=${legalP1.signatureTopY!! - legalP1.bodyEndY})",
+            (legalP1.signatureTopY!! - legalP1.bodyEndY) <= 36f,
+        )
+    }
 }

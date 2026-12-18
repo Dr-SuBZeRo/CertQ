@@ -34,6 +34,11 @@ data class CertificateWordingContext(
     val cumulativeLeaveDays: Long? = null,
 )
 
+data class StyledParagraph(
+    val text: String,
+    val boldRanges: List<IntRange> = emptyList(),
+)
+
 data class CertificateWordingResult(
     val templateId: String,
     val templateVersion: Int,
@@ -43,6 +48,7 @@ data class CertificateWordingResult(
     val fullWording: String,
     val keyFacts: List<Pair<String, String>>,
     val includeDiagnosis: Boolean,
+    val styledParagraphs: List<StyledParagraph> = emptyList(),
 )
 
 data class CertificateWordingValidationResult(
@@ -290,8 +296,14 @@ object CertificateWordingRenderer {
         val pronounSubj = CertificatePronounResolver.subject(payload.pronounChoice)
         val addressee = payload.addressee.trim().takeIf { it.isNotEmpty() }
 
-        val paragraphs = mutableListOf<String>()
+        val styledParagraphs = mutableListOf<StyledParagraph>()
         val keyFacts = mutableListOf<Pair<String, String>>()
+
+        fun addStyled(block: ParagraphBuilder.() -> Unit) {
+            val builder = ParagraphBuilder()
+            builder.block()
+            styledParagraphs += builder.build()
+        }
 
         when (payload) {
             is MedicalLeavePayload -> {
@@ -301,23 +313,31 @@ object CertificateWordingRenderer {
                 val days = payload.calculatedRestDays()
                 val durationText = days?.let { NumberToWordsFormatter.formatDays(it) } ?: "the advised days"
 
-                val opening = if (payload.basis == MedicalLeaveBasis.UNDER_TREATMENT_SINCE && payload.treatmentStartDate.isNotBlank()) {
-                    "This is to certify that $patientName has been under medical care since ${formatDate(payload.treatmentStartDate)} and was clinically examined on $examDate."
-                } else {
-                    "This is to certify that $patientName was clinically examined on $examDate."
+                addStyled {
+                    append("This is to certify that ")
+                    appendBold(patientName)
+                    if (payload.basis == MedicalLeaveBasis.UNDER_TREATMENT_SINCE && payload.treatmentStartDate.isNotBlank()) {
+                        append(" has been under medical care since ${formatDate(payload.treatmentStartDate)} and was clinically examined on $examDate. ")
+                    } else {
+                        append(" was clinically examined on $examDate. ")
+                    }
+                    if (payload.includeDiagnosis && payload.clinicalFindings.isNotBlank()) {
+                        append("$pronounSubjCap is suffering from ")
+                        appendBold(cleanSentenceBody(payload.clinicalFindings))
+                        append(" and requires medical rest. ")
+                    } else {
+                        append("$pronounSubjCap requires medical rest on medical grounds. ")
+                    }
+                    append("A period of absence from duty for ")
+                    appendBold(durationText)
+                    append(" from ")
+                    appendBold(startDate)
+                    append(" to ")
+                    appendBold(endDate)
+                    append(", both days inclusive, is recommended for recovery.")
                 }
-                val clinical = if (payload.includeDiagnosis && payload.clinicalFindings.isNotBlank()) {
-                    "$pronounSubjCap is suffering from ${cleanSentenceBody(payload.clinicalFindings)} and requires medical rest."
-                } else {
-                    "$pronounSubjCap requires medical rest on medical grounds."
-                }
-                paragraphs += listOf(
-                    opening,
-                    clinical,
-                    "A period of absence from duty for $durationText from $startDate to $endDate, both days inclusive, is recommended for recovery.",
-                ).joinToString(" ")
                 payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += ensurePeriod(it)
+                    addStyled { append(ensurePeriod(it)) }
                 }
 
                 keyFacts += "Examination Date" to examDate
@@ -329,34 +349,62 @@ object CertificateWordingRenderer {
 
             is MedicalFitnessPayload -> {
                 val examDate = formatDate(payload.examinationDate)
-                paragraphs += "This is to certify that $patientName was clinically examined on $examDate for ${cleanSentenceBody(payload.examinationPurpose)}."
+                addStyled {
+                    append("This is to certify that ")
+                    appendBold(patientName)
+                    append(" was clinically examined on $examDate for ${cleanSentenceBody(payload.examinationPurpose)}.")
+                }
 
                 if (payload.includeDiagnosis && payload.recoveredFrom.isNotBlank()) {
-                    paragraphs += "$pronounSubjCap has recovered from ${cleanSentenceBody(payload.recoveredFrom)}."
+                    addStyled {
+                        append("$pronounSubjCap has recovered from ")
+                        appendBold(cleanSentenceBody(payload.recoveredFrom))
+                        append(".")
+                    }
                 } else if (payload.includeDiagnosis && payload.fitnessAssessment.isNotBlank()) {
-                    paragraphs += "Clinical assessment: ${ensurePeriod(payload.fitnessAssessment)}"
+                    addStyled {
+                        append("Clinical assessment: ")
+                        appendBold(ensurePeriod(payload.fitnessAssessment))
+                    }
                 }
 
-                val decisionSentence = when (payload.fitnessDecision) {
-                    FitnessDecision.FIT -> "Based on the clinical assessment, $pronounSubj is medically fit."
-                    FitnessDecision.FIT_WITH_RESTRICTIONS -> "Based on the clinical assessment, $pronounSubj is medically fit subject to the stated restrictions."
-                    FitnessDecision.TEMPORARILY_UNFIT -> "Based on the clinical assessment, $pronounSubj is temporarily unfit."
-                    FitnessDecision.UNFIT -> "Based on the clinical assessment, $pronounSubj is medically unfit."
-                    FitnessDecision.UNSELECTED -> "Clinical assessment has been completed."
+                addStyled {
+                    when (payload.fitnessDecision) {
+                        FitnessDecision.FIT -> {
+                            append("Based on the clinical assessment, $pronounSubj is ")
+                            appendBold("medically fit")
+                            append(".")
+                        }
+                        FitnessDecision.FIT_WITH_RESTRICTIONS -> {
+                            append("Based on the clinical assessment, $pronounSubj is ")
+                            appendBold("medically fit subject to the stated restrictions")
+                            append(".")
+                        }
+                        FitnessDecision.TEMPORARILY_UNFIT -> {
+                            append("Based on the clinical assessment, $pronounSubj is ")
+                            appendBold("temporarily unfit")
+                            append(".")
+                        }
+                        FitnessDecision.UNFIT -> {
+                            append("Based on the clinical assessment, $pronounSubj is ")
+                            appendBold("medically unfit")
+                            append(".")
+                        }
+                        FitnessDecision.UNSELECTED -> append("Clinical assessment has been completed.")
+                    }
                 }
-                paragraphs += decisionSentence
 
                 if (payload.noInfectiousSigns) {
-                    paragraphs += "No clinical signs of infectious or communicable disease were observed at examination."
+                    addStyled { append("No clinical signs of infectious or communicable disease were observed at examination.") }
                 }
                 if (payload.reviewDate.isNotBlank()) {
-                    paragraphs += "Re-evaluation is advised on ${formatDate(payload.reviewDate)}."
+                    addStyled { append("Re-evaluation is advised on ${formatDate(payload.reviewDate)}.") }
                 }
                 if (payload.validUntil.isNotBlank()) {
-                    paragraphs += "This certificate is valid until ${formatDate(payload.validUntil)}."
+                    addStyled { append("This certificate is valid until ${formatDate(payload.validUntil)}.") }
                 }
                 payload.remarksOrRestrictions.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += "Remarks / Restrictions: ${ensurePeriod(it)}"
+                    addStyled { append("Remarks / Restrictions: ${ensurePeriod(it)}") }
                 }
 
                 keyFacts += "Examination Date" to examDate
@@ -369,29 +417,53 @@ object CertificateWordingRenderer {
 
             is JobJoiningFitnessPayload -> {
                 val examDate = formatDate(payload.examinationDate)
-                paragraphs += "This is to certify that $patientName was clinically examined on $examDate for joining duty as ${payload.designation.trim()} at ${payload.employerName.trim()}."
+                addStyled {
+                    append("This is to certify that ")
+                    appendBold(patientName)
+                    append(" was clinically examined on $examDate for joining duty as ${payload.designation.trim()} at ${payload.employerName.trim()}.")
+                }
 
                 if (payload.jobNature.isNotBlank()) {
-                    paragraphs += "Declared nature of duty: ${ensurePeriod(payload.jobNature)}"
+                    addStyled { append("Declared nature of duty: ${ensurePeriod(payload.jobNature)}") }
                 }
                 if (payload.includeDiagnosis && payload.basicExamination.isNotBlank()) {
-                    paragraphs += "Examination summary: ${ensurePeriod(payload.basicExamination)}"
+                    addStyled {
+                        append("Examination summary: ")
+                        appendBold(ensurePeriod(payload.basicExamination))
+                    }
                 }
 
-                val decisionSentence = when (payload.fitnessDecision) {
-                    FitnessDecision.FIT -> "Based on the clinical evaluation, $pronounSubj is medically fit for the stated role."
-                    FitnessDecision.FIT_WITH_RESTRICTIONS -> "Based on the clinical evaluation, $pronounSubj is medically fit for the stated role subject to restrictions."
-                    FitnessDecision.TEMPORARILY_UNFIT -> "Based on the clinical evaluation, $pronounSubj is temporarily unfit for the stated role."
-                    FitnessDecision.UNFIT -> "Based on the clinical evaluation, $pronounSubj is medically unfit for the stated role."
-                    FitnessDecision.UNSELECTED -> "Medical evaluation for the stated role has been completed."
+                addStyled {
+                    when (payload.fitnessDecision) {
+                        FitnessDecision.FIT -> {
+                            append("Based on the clinical evaluation, $pronounSubj is ")
+                            appendBold("medically fit")
+                            append(" for the stated role.")
+                        }
+                        FitnessDecision.FIT_WITH_RESTRICTIONS -> {
+                            append("Based on the clinical evaluation, $pronounSubj is ")
+                            appendBold("medically fit for the stated role subject to restrictions")
+                            append(".")
+                        }
+                        FitnessDecision.TEMPORARILY_UNFIT -> {
+                            append("Based on the clinical evaluation, $pronounSubj is ")
+                            appendBold("temporarily unfit")
+                            append(" for the stated role.")
+                        }
+                        FitnessDecision.UNFIT -> {
+                            append("Based on the clinical evaluation, $pronounSubj is ")
+                            appendBold("medically unfit")
+                            append(" for the stated role.")
+                        }
+                        FitnessDecision.UNSELECTED -> append("Medical evaluation for the stated role has been completed.")
+                    }
                 }
-                paragraphs += decisionSentence
 
                 if (payload.doctorOpinion.isNotBlank()) {
-                    paragraphs += ensurePeriod(payload.doctorOpinion)
+                    addStyled { append(ensurePeriod(payload.doctorOpinion)) }
                 }
                 payload.remarksOrRestrictions.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += "Remarks / Restrictions: ${ensurePeriod(it)}"
+                    addStyled { append("Remarks / Restrictions: ${ensurePeriod(it)}") }
                 }
 
                 keyFacts += "Examination Date" to examDate
@@ -412,24 +484,46 @@ object CertificateWordingRenderer {
                     payload.originalCertificateId?.let { "CertQ #$it" } ?: "previous medical certificate"
                 }
                 val rootRefText = payload.originalRootCertificateReference.trim()
-                val periodPhrase = if (rootRefText.isNotEmpty() && rootRefText != refText) {
-                    "initially granted medical leave from $origStart to $origEnd (Original: $rootRefText, preceding: $refText)"
-                } else {
-                    "previously granted medical leave from $origStart to $origEnd (Reference: $refText)"
+
+                addStyled {
+                    append("This is to certify that ")
+                    appendBold(patientName)
+                    if (rootRefText.isNotEmpty() && rootRefText != refText) {
+                        append(", initially granted medical leave from ")
+                        appendBold(origStart)
+                        append(" to ")
+                        appendBold(origEnd)
+                        append(" (Original: $rootRefText, preceding: $refText), was re-examined on $reExamDate.")
+                    } else {
+                        append(", previously granted medical leave from ")
+                        appendBold(origStart)
+                        append(" to ")
+                        appendBold(origEnd)
+                        append(" (Reference: $refText), was re-examined on $reExamDate.")
+                    }
                 }
 
-                paragraphs += "This is to certify that $patientName, $periodPhrase, was re-examined on $reExamDate."
-
-                val reasonClause = if (payload.includeDiagnosis && payload.extensionReason.isNotBlank()) {
-                    "Continued medical rest is required due to ${cleanSentenceBody(payload.extensionReason)}."
+                if (payload.includeDiagnosis && payload.extensionReason.isNotBlank()) {
+                    addStyled {
+                        append("Continued medical rest is required due to ")
+                        appendBold(cleanSentenceBody(payload.extensionReason))
+                        append(".")
+                    }
                 } else {
-                    "Continued medical rest is required on medical grounds."
+                    addStyled { append("Continued medical rest is required on medical grounds.") }
                 }
-                paragraphs += reasonClause
 
-                paragraphs += "An extension of medical leave for $extDuration from $extStart to $extEnd, both days inclusive, is recommended."
+                addStyled {
+                    append("An extension of medical leave for ")
+                    appendBold(extDuration)
+                    append(" from ")
+                    appendBold(extStart)
+                    append(" to ")
+                    appendBold(extEnd)
+                    append(", both days inclusive, is recommended.")
+                }
                 payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += ensurePeriod(it)
+                    addStyled { append(ensurePeriod(it)) }
                 }
 
                 keyFacts += "Original Reference" to refText
@@ -445,18 +539,22 @@ object CertificateWordingRenderer {
 
             is GeneralMedicalPayload -> {
                 val examDate = formatDate(payload.examinationDate)
-                paragraphs += "This is to certify that $patientName was clinically examined on $examDate in connection with ${cleanSentenceBody(payload.certificatePurpose)}."
+                addStyled {
+                    append("This is to certify that ")
+                    appendBold(patientName)
+                    append(" was clinically examined on $examDate in connection with ${cleanSentenceBody(payload.certificatePurpose)}.")
+                }
 
                 if (payload.includeDiagnosis && payload.clinicalFindings.isNotBlank()) {
-                    paragraphs += ensurePeriod(payload.clinicalFindings)
+                    addStyled { appendBold(ensurePeriod(payload.clinicalFindings)) }
                 } else {
-                    paragraphs += "Relevant clinical evaluation was completed on medical grounds."
+                    addStyled { append("Relevant clinical evaluation was completed on medical grounds.") }
                 }
                 payload.doctorRemarks.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += ensurePeriod(it)
+                    addStyled { append(ensurePeriod(it)) }
                 }
                 payload.additionalInfo.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += ensurePeriod(it)
+                    addStyled { append(ensurePeriod(it)) }
                 }
 
                 keyFacts += "Examination Date" to examDate
@@ -469,23 +567,42 @@ object CertificateWordingRenderer {
                 val wardPart = payload.wardOrDepartment.trim().takeIf { it.isNotEmpty() }?.let { " in $it" } ?: ""
                 val admNoPart = payload.admissionNumber.trim().takeIf { it.isNotEmpty() }?.let { " (Admission No.: $it)" } ?: ""
 
-                paragraphs += "This is to certify that $patientName was admitted to ${context.institute.name} on $admDate$timePart$wardPart$admNoPart."
+                addStyled {
+                    append("This is to certify that ")
+                    appendBold(patientName)
+                    append(" was admitted to ${context.institute.name} on ")
+                    appendBold(admDate)
+                    append("$timePart$wardPart$admNoPart.")
+                }
 
-                paragraphs += when (payload.admissionStatus) {
-                    HospitalAdmissionStatus.CURRENTLY_ADMITTED -> "$pronounSubjCap remains under inpatient care at this facility."
-                    HospitalAdmissionStatus.DISCHARGED -> "$pronounSubjCap was discharged on ${formatDate(payload.dischargeDate)}."
+                addStyled {
+                    when (payload.admissionStatus) {
+                        HospitalAdmissionStatus.CURRENTLY_ADMITTED -> {
+                            append("$pronounSubjCap ")
+                            appendBold("remains under inpatient care")
+                            append(" at this facility.")
+                        }
+                        HospitalAdmissionStatus.DISCHARGED -> {
+                            append("$pronounSubjCap ")
+                            appendBold("was discharged on ${formatDate(payload.dischargeDate)}")
+                            append(".")
+                        }
+                    }
                 }
 
                 if (payload.includeDiagnosis && payload.admissionPurpose.isNotBlank()) {
-                    paragraphs += "Clinical indication: ${ensurePeriod(payload.admissionPurpose)}"
+                    addStyled {
+                        append("Clinical indication: ")
+                        appendBold(ensurePeriod(payload.admissionPurpose))
+                    }
                 } else {
-                    paragraphs += "Inpatient medical care was provided on medical grounds."
+                    addStyled { append("Inpatient medical care was provided on medical grounds.") }
                 }
                 payload.hospitalDetails.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += ensurePeriod(it)
+                    addStyled { append(ensurePeriod(it)) }
                 }
                 payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += ensurePeriod(it)
+                    addStyled { append(ensurePeriod(it)) }
                 }
 
                 keyFacts += "Admission Date" to admDate
@@ -502,13 +619,19 @@ object CertificateWordingRenderer {
                 val visits = payload.effectiveVisitDates()
                 val formattedVisits = formatVisitDates(visits)
                 val timeClause = buildTimeClause(payload.attendanceTimeFrom, payload.attendanceTimeTo)
-                paragraphs += "This is to certify that $patientName attended ${context.institute.name} on $formattedVisits$timeClause for ${cleanSentenceBody(payload.attendancePurpose)}."
+                addStyled {
+                    append("This is to certify that ")
+                    appendBold(patientName)
+                    append(" attended ${context.institute.name} on ")
+                    appendBold(formattedVisits)
+                    append("$timeClause for ${cleanSentenceBody(payload.attendancePurpose)}.")
+                }
 
                 if (payload.includeDiagnosis && payload.attendanceDetails.isNotBlank()) {
-                    paragraphs += ensurePeriod(payload.attendanceDetails)
+                    addStyled { appendBold(ensurePeriod(payload.attendanceDetails)) }
                 }
                 payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += ensurePeriod(it)
+                    addStyled { append(ensurePeriod(it)) }
                 }
 
                 keyFacts += "Attendance Date(s)" to formattedVisits
@@ -535,30 +658,47 @@ object CertificateWordingRenderer {
                     "starting on $travelStart"
                 }
 
-                paragraphs += "This is to certify that $patientName was clinically examined on $examDate regarding fitness to travel$routeClause$modeClause $dateClause."
+                addStyled {
+                    append("This is to certify that ")
+                    appendBold(patientName)
+                    append(" was clinically examined on $examDate regarding fitness to travel$routeClause$modeClause $dateClause.")
+                }
 
                 if (payload.includeDiagnosis && payload.fitnessAssessment.isNotBlank()) {
-                    paragraphs += ensurePeriod(payload.fitnessAssessment)
+                    addStyled { appendBold(ensurePeriod(payload.fitnessAssessment)) }
                 }
 
-                val decisionSentence = when (payload.travelDecision) {
-                    TravelDecision.FIT_TO_TRAVEL -> "Based on the clinical assessment, $pronounSubj is medically fit to undertake the planned travel."
-                    TravelDecision.FIT_WITH_PRECAUTIONS -> "Based on the clinical assessment, $pronounSubj is fit to travel with medical precautions."
-                    TravelDecision.NOT_FIT_TO_TRAVEL -> "Based on the clinical assessment, $pronounSubj is not medically fit to undertake the planned travel."
+                addStyled {
+                    when (payload.travelDecision) {
+                        TravelDecision.FIT_TO_TRAVEL -> {
+                            append("Based on the clinical assessment, $pronounSubj is ")
+                            appendBold("medically fit to undertake the planned travel")
+                            append(".")
+                        }
+                        TravelDecision.FIT_WITH_PRECAUTIONS -> {
+                            append("Based on the clinical assessment, $pronounSubj is ")
+                            appendBold("fit to travel with medical precautions")
+                            append(".")
+                        }
+                        TravelDecision.NOT_FIT_TO_TRAVEL -> {
+                            append("Based on the clinical assessment, $pronounSubj is ")
+                            appendBold("not medically fit to undertake the planned travel")
+                            append(".")
+                        }
+                    }
                 }
-                paragraphs += decisionSentence
 
                 if (payload.gestationWeeks.isNotBlank()) {
-                    paragraphs += "Recorded gestation at examination: ${payload.gestationWeeks.trim()} weeks."
+                    addStyled { append("Recorded gestation at examination: ${payload.gestationWeeks.trim()} weeks.") }
                 }
                 if (payload.specialAssistance.isNotBlank()) {
-                    paragraphs += "Recommended travel assistance: ${ensurePeriod(payload.specialAssistance)}"
+                    addStyled { append("Recommended travel assistance: ${ensurePeriod(payload.specialAssistance)}") }
                 }
                 payload.travelRestrictions.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += "Precautions / Restrictions: ${ensurePeriod(it)}"
+                    addStyled { append("Precautions / Restrictions: ${ensurePeriod(it)}") }
                 }
                 payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += ensurePeriod(it)
+                    addStyled { append(ensurePeriod(it)) }
                 }
 
                 keyFacts += "Examination Date" to examDate
@@ -573,7 +713,11 @@ object CertificateWordingRenderer {
                 val examDate = formatDate(payload.examinationDate)
                 val classPart = payload.classOrCourse.trim().takeIf { it.isNotEmpty() }?.let { ", $it" } ?: ""
                 val rollPart = payload.rollOrAdmissionNo.trim().takeIf { it.isNotEmpty() }?.let { " (Roll/Admission No.: $it)" } ?: ""
-                paragraphs += "This is to certify that $patientName$classPart$rollPart of ${payload.institutionName.trim()} was clinically examined on $examDate."
+                addStyled {
+                    append("This is to certify that ")
+                    appendBold(patientName)
+                    append("$classPart$rollPart of ${payload.institutionName.trim()} was clinically examined on $examDate.")
+                }
 
                 when (payload.schoolPurpose) {
                     SchoolMedicalPurpose.MEDICAL_LEAVE -> {
@@ -582,17 +726,37 @@ object CertificateWordingRenderer {
                         val days = payload.calculatedAbsenceDays()
                         val duration = days?.let { NumberToWordsFormatter.formatDays(it) } ?: "the advised days"
                         if (payload.includeDiagnosis && payload.medicalAssessment.isNotBlank()) {
-                            paragraphs += "$pronounSubjCap requires medical leave due to ${cleanSentenceBody(payload.medicalAssessment)}."
+                            addStyled {
+                                append("$pronounSubjCap requires medical leave due to ")
+                                appendBold(cleanSentenceBody(payload.medicalAssessment))
+                                append(".")
+                            }
                         } else {
-                            paragraphs += "$pronounSubjCap requires medical leave on medical grounds."
+                            addStyled { append("$pronounSubjCap requires medical leave on medical grounds.") }
                         }
-                        paragraphs += "Absence from classes for $duration from $start to $end, both days inclusive, is recommended."
+                        addStyled {
+                            append("Absence from classes for ")
+                            appendBold(duration)
+                            append(" from ")
+                            appendBold(start)
+                            append(" to ")
+                            appendBold(end)
+                            append(", both days inclusive, is recommended.")
+                        }
                     }
                     SchoolMedicalPurpose.FITNESS_TO_RESUME -> {
-                        paragraphs += "Based on the clinical assessment, $pronounSubj is medically fit to resume regular classes."
+                        addStyled {
+                            append("Based on the clinical assessment, $pronounSubj is ")
+                            appendBold("medically fit to resume regular classes")
+                            append(".")
+                        }
                     }
                     SchoolMedicalPurpose.SPORTS_OR_ACTIVITY -> {
-                        paragraphs += "Based on the clinical assessment, $pronounSubj is medically fit to participate in school or college sports and physical activities."
+                        addStyled {
+                            append("Based on the clinical assessment, $pronounSubj is ")
+                            appendBold("medically fit to participate in school or college sports and physical activities")
+                            append(".")
+                        }
                     }
                     SchoolMedicalPurpose.EXAM_EXEMPTION -> {
                         val examInfo = payload.affectedExamDates.trim().ifBlank {
@@ -602,16 +766,20 @@ object CertificateWordingRenderer {
                                 "the scheduled examination dates"
                             }
                         }
-                        paragraphs += "$pronounSubjCap was medically unable to attend examination(s) on $examInfo on medical grounds."
+                        addStyled {
+                            append("$pronounSubjCap was ")
+                            appendBold("medically unable to attend examination(s) on $examInfo")
+                            append(" on medical grounds.")
+                        }
                     }
                 }
 
                 if (payload.guardianName.isNotBlank()) {
                     val relation = payload.guardianRelation.trim().ifBlank { "Parent / Guardian" }
-                    paragraphs += "Parent / Guardian recorded: ${payload.guardianName.trim()} ($relation)."
+                    addStyled { append("Parent / Guardian recorded: ${payload.guardianName.trim()} ($relation).") }
                 }
                 payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let {
-                    paragraphs += ensurePeriod(it)
+                    addStyled { append(ensurePeriod(it)) }
                 }
 
                 keyFacts += "Institution" to payload.institutionName.trim()
@@ -623,6 +791,7 @@ object CertificateWordingRenderer {
             }
         }
 
+        val paragraphs = styledParagraphs.map { it.text }
         val fullWording = paragraphs.joinToString("\n\n")
         return CertificateWordingResult(
             templateId = template.versionInfo.templateId,
@@ -633,7 +802,26 @@ object CertificateWordingRenderer {
             fullWording = fullWording,
             keyFacts = keyFacts,
             includeDiagnosis = payload.includeDiagnosis,
+            styledParagraphs = styledParagraphs,
         )
+    }
+
+    private class ParagraphBuilder {
+        private val sb = StringBuilder()
+        private val ranges = mutableListOf<IntRange>()
+
+        fun append(text: String) {
+            sb.append(text)
+        }
+
+        fun appendBold(text: String) {
+            if (text.isEmpty()) return
+            val start = sb.length
+            sb.append(text)
+            ranges += start until sb.length
+        }
+
+        fun build(): StyledParagraph = StyledParagraph(sb.toString(), ranges)
     }
 
     private fun formatVisitDates(dates: List<String>): String {

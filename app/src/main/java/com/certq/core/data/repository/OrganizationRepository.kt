@@ -11,6 +11,7 @@ import com.certq.core.data.local.entity.DoctorEntity
 import com.certq.core.data.local.entity.DoctorInstituteAssociationEntity
 import com.certq.core.data.local.entity.InstituteEntity
 import com.certq.core.data.preferences.OnboardingPreferencesDataStore
+import com.certq.core.domain.model.AddressFormatter
 import com.certq.core.domain.model.LetterheadDesign
 import com.certq.core.domain.validation.SetupValidators
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -145,7 +146,7 @@ class OrganizationRepository @Inject constructor(
     suspend fun saveInstitute(
         existingId: Long?,
         name: String,
-        address: String,
+        address: String = "",
         contactNumber: String,
         hfrId: String?,
         ceaNumber: String?,
@@ -155,14 +156,45 @@ class OrganizationRepository @Inject constructor(
         customHeaderPath: String?,
         letterheadId: Int = 1,
         setAsActiveIfNone: Boolean = true,
+        streetAddressLine1: String? = null,
+        streetAddressLine2: String? = null,
+        city: String? = null,
+        stateOrProvince: String? = null,
+        postalCode: String? = null,
+        country: String? = null,
     ): Long {
         val existing = existingId?.let { instituteDao.getById(it) }
+        val resolvedLine1 = streetAddressLine1?.trim() ?: existing?.streetAddressLine1 ?: ""
+        val resolvedLine2 = if (streetAddressLine2 != null) {
+            streetAddressLine2.trim().ifEmpty { null }
+        } else {
+            existing?.streetAddressLine2
+        }
+        val resolvedCity = city?.trim() ?: existing?.city ?: ""
+        val resolvedState = stateOrProvince?.trim() ?: existing?.stateOrProvince ?: ""
+        val resolvedPostal = postalCode?.trim() ?: existing?.postalCode ?: ""
+        val resolvedCountry = country?.trim() ?: existing?.country ?: ""
+        val canonicalAddress = AddressFormatter.formatCanonical(
+            streetAddressLine1 = resolvedLine1,
+            streetAddressLine2 = resolvedLine2 ?: "",
+            city = resolvedCity,
+            stateOrProvince = resolvedState,
+            postalCode = resolvedPostal,
+            country = resolvedCountry,
+            legacyFallback = address.ifBlank { existing?.address ?: "" },
+        )
         val now = System.currentTimeMillis()
         val resolvedLetterheadId = LetterheadDesign.fromId(letterheadId).id
         val entity = InstituteEntity(
             id = existing?.id ?: 0L,
             name = name.trim(),
-            address = address.trim(),
+            address = canonicalAddress,
+            streetAddressLine1 = resolvedLine1,
+            streetAddressLine2 = resolvedLine2,
+            city = resolvedCity,
+            stateOrProvince = resolvedState,
+            postalCode = resolvedPostal,
+            country = resolvedCountry,
             contactNumber = contactNumber.trim(),
             hfrId = hfrId?.trim()?.ifEmpty { null },
             ceaNumber = ceaNumber?.trim()?.ifEmpty { null },

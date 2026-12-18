@@ -271,7 +271,12 @@ fun AddEditInstituteScreen(
 
     var loaded by rememberSaveable { mutableStateOf(instituteId == null) }
     var name by rememberSaveable { mutableStateOf("") }
-    var address by rememberSaveable { mutableStateOf("") }
+    var streetAddressLine1 by rememberSaveable { mutableStateOf("") }
+    var streetAddressLine2 by rememberSaveable { mutableStateOf("") }
+    var city by rememberSaveable { mutableStateOf("") }
+    var stateOrProvince by rememberSaveable { mutableStateOf("") }
+    var postalCode by rememberSaveable { mutableStateOf("") }
+    var country by rememberSaveable { mutableStateOf("India") }
     var contact by rememberSaveable { mutableStateOf("") }
     var hfrId by rememberSaveable { mutableStateOf("") }
     var ceaNumber by rememberSaveable { mutableStateOf("") }
@@ -286,7 +291,12 @@ fun AddEditInstituteScreen(
         if (instituteId != null && !loaded) {
             viewModel.loadInstitute(instituteId)?.let { existing ->
                 name = existing.name
-                address = existing.address
+                streetAddressLine1 = existing.streetAddressLine1.ifBlank { existing.address }
+                streetAddressLine2 = existing.streetAddressLine2 ?: ""
+                city = existing.city
+                stateOrProvince = existing.stateOrProvince
+                postalCode = existing.postalCode
+                country = existing.country.ifBlank { "India" }
                 contact = existing.contactNumber
                 hfrId = existing.hfrId ?: ""
                 ceaNumber = existing.ceaNumber ?: ""
@@ -376,15 +386,59 @@ fun AddEditInstituteScreen(
                         imeAction = ImeAction.Next,
                     )
                     CertQFormTextField(
-                        value = address,
+                        value = streetAddressLine1,
                         onValueChange = {
-                            address = it
-                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(address = true)
+                            streetAddressLine1 = it
+                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(line1 = true)
                         },
-                        label = "Full Address *",
-                        errorMessage = errors.addressError,
-                        singleLine = false,
-                        minLines = 2,
+                        label = "Street Address Line 1 *",
+                        errorMessage = errors.streetAddressLine1Error,
+                        imeAction = ImeAction.Next,
+                    )
+                    CertQFormTextField(
+                        value = streetAddressLine2,
+                        onValueChange = { streetAddressLine2 = it },
+                        label = "Street Address Line 2 (Optional)",
+                        imeAction = ImeAction.Next,
+                    )
+                    CertQFormTextField(
+                        value = city,
+                        onValueChange = {
+                            city = it
+                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(city = true)
+                        },
+                        label = "City *",
+                        errorMessage = errors.cityError,
+                        imeAction = ImeAction.Next,
+                    )
+                    CertQFormTextField(
+                        value = stateOrProvince,
+                        onValueChange = {
+                            stateOrProvince = it
+                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(state = true)
+                        },
+                        label = "State / Province *",
+                        errorMessage = errors.stateOrProvinceError,
+                        imeAction = ImeAction.Next,
+                    )
+                    CertQFormTextField(
+                        value = postalCode,
+                        onValueChange = {
+                            postalCode = it
+                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(postal = true)
+                        },
+                        label = "Postal / ZIP Code *",
+                        errorMessage = errors.postalCodeError,
+                        imeAction = ImeAction.Next,
+                    )
+                    CertQFormTextField(
+                        value = country,
+                        onValueChange = {
+                            country = it
+                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(country = true)
+                        },
+                        label = "Country *",
+                        errorMessage = errors.countryError,
                         imeAction = ImeAction.Next,
                     )
                     CertQFormTextField(
@@ -490,7 +544,6 @@ fun AddEditInstituteScreen(
                         viewModel.saveInstitute(
                             existingId = instituteId,
                             name = name,
-                            address = address,
                             contactNumber = contact,
                             hfrId = hfrId,
                             ceaNumber = ceaNumber,
@@ -499,6 +552,12 @@ fun AddEditInstituteScreen(
                             logoPath = logoPath,
                             customHeaderPath = customHeaderPath,
                             letterheadId = letterheadId,
+                            streetAddressLine1 = streetAddressLine1,
+                            streetAddressLine2 = streetAddressLine2,
+                            city = city,
+                            stateOrProvince = stateOrProvince,
+                            postalCode = postalCode,
+                            country = country,
                         )
                     },
                 )

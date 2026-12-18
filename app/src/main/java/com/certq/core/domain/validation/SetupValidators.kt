@@ -18,6 +18,11 @@ data class DoctorValidationResult(
 data class InstituteValidationResult(
     val nameError: String? = null,
     val addressError: String? = null,
+    val streetAddressLine1Error: String? = null,
+    val cityError: String? = null,
+    val stateOrProvinceError: String? = null,
+    val postalCodeError: String? = null,
+    val countryError: String? = null,
     val contactError: String? = null,
     val emailError: String? = null,
     val websiteError: String? = null,
@@ -25,6 +30,11 @@ data class InstituteValidationResult(
     val isValid: Boolean
         get() = nameError == null &&
             addressError == null &&
+            streetAddressLine1Error == null &&
+            cityError == null &&
+            stateOrProvinceError == null &&
+            postalCodeError == null &&
+            countryError == null &&
             contactError == null &&
             emailError == null &&
             websiteError == null
@@ -62,9 +72,82 @@ object SetupValidators {
 
     private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     private val WEBSITE_REGEX = Regex("^(https?://)?([A-Za-z0-9-]+\\.)+[A-Za-z]{2,}(/.*)?$")
+    private val INDIA_PIN_REGEX = Regex("^[1-9][0-9]{5}$")
+    private val INTL_POSTAL_REGEX = Regex("^[A-Za-z0-9\\s-]{2,12}$")
 
     fun normalizeDepartmentName(name: String): String =
         name.trim().replace(Regex("\\s+"), " ").lowercase()
+
+    fun validatePostalCode(postalCode: String, country: String): String? {
+        val cleanPostal = postalCode.trim()
+        val cleanCountry = country.trim()
+        if (cleanPostal.isEmpty()) {
+            return if (cleanCountry.equals("India", ignoreCase = true)) {
+                "PIN code is required."
+            } else {
+                "Postal / ZIP code is required."
+            }
+        }
+        return if (cleanCountry.equals("India", ignoreCase = true) || cleanCountry.equals("IN", ignoreCase = true)) {
+            if (!INDIA_PIN_REGEX.matches(cleanPostal)) {
+                "Enter a valid 6-digit Indian PIN code."
+            } else {
+                null
+            }
+        } else {
+            if (!INTL_POSTAL_REGEX.matches(cleanPostal)) {
+                "Enter a valid postal / ZIP code."
+            } else {
+                null
+            }
+        }
+    }
+
+    fun validateInstituteStructured(
+        name: String,
+        streetAddressLine1: String,
+        city: String,
+        stateOrProvince: String,
+        postalCode: String,
+        country: String,
+        contactNumber: String,
+        email: String = "",
+        website: String = "",
+    ): InstituteValidationResult {
+        val cleanContact = contactNumber.trim()
+        val contactError = when {
+            cleanContact.isEmpty() -> "Contact number is required."
+            cleanContact.count { it.isDigit() } < 6 -> "Enter a valid contact number."
+            else -> null
+        }
+        val cleanEmail = email.trim()
+        val emailError = if (cleanEmail.isNotEmpty() && !EMAIL_REGEX.matches(cleanEmail)) {
+            "Enter a valid email address."
+        } else {
+            null
+        }
+        val cleanWebsite = website.trim()
+        val websiteError = if (cleanWebsite.isNotEmpty() && !WEBSITE_REGEX.matches(cleanWebsite)) {
+            "Enter a valid website URL (e.g., https://clinic.in)."
+        } else {
+            null
+        }
+        val cleanLine1 = streetAddressLine1.trim()
+        val cleanCity = city.trim()
+        val cleanState = stateOrProvince.trim()
+        val cleanCountry = country.trim()
+        return InstituteValidationResult(
+            nameError = if (name.trim().isEmpty()) "Clinic / hospital name is required." else null,
+            streetAddressLine1Error = if (cleanLine1.isEmpty()) "Street address line 1 is required." else null,
+            cityError = if (cleanCity.isEmpty()) "City is required." else null,
+            stateOrProvinceError = if (cleanState.isEmpty()) "State / province is required." else null,
+            postalCodeError = validatePostalCode(postalCode, cleanCountry),
+            countryError = if (cleanCountry.isEmpty()) "Country is required." else null,
+            contactError = contactError,
+            emailError = emailError,
+            websiteError = websiteError,
+        )
+    }
 
     fun validateInstitute(
         name: String,

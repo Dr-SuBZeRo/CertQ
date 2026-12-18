@@ -152,29 +152,39 @@ fun CertQNavHost(
             }
 
             composable(OnboardingStep.INSTITUTE_PROFILE.route) {
+                val isSavingInstitute by viewModel.isSavingInstitute.collectAsStateWithLifecycle()
+                val instituteSaveSucceeded by viewModel.instituteSaveSucceeded.collectAsStateWithLifecycle()
+                val instituteSaveError by viewModel.instituteSaveError.collectAsStateWithLifecycle()
                 InstituteProfileSetupScreen(
                     institute = state.primaryInstitute,
                     availableInstitutes = state.availableInstitutes,
                     errors = instituteErrors,
+                    isSaving = isSavingInstitute,
+                    saveSucceeded = instituteSaveSucceeded,
+                    saveError = instituteSaveError,
                     onResetErrors = { viewModel.resetInstituteErrors() },
-                    onClearFieldError = { name, address, contact, email, website ->
+                    onClearFieldError = { name, line1, city, stateField, postal, country, contact, email, website ->
                         viewModel.clearInstituteFieldError(
                             clearName = name,
-                            clearAddress = address,
+                            clearLine1 = line1,
+                            clearCity = city,
+                            clearState = stateField,
+                            clearPostal = postal,
+                            clearCountry = country,
                             clearContact = contact,
                             clearEmail = email,
                             clearWebsite = website,
                         )
                     },
-                    onSelectExistingInstitute = { instituteId ->
-                        viewModel.selectExistingInstituteAndContinue(instituteId) {
-                            navController.navigate(OnboardingStep.DOCTOR_PROFILE.route)
-                        }
-                    },
-                    onDraftPersist = { name, address, contact, hfrId, cea, email, website ->
+                    onDraftPersist = { name, line1, line2, city, stateField, postal, country, contact, hfrId, cea, email, website ->
                         viewModel.persistInstituteDraft(
                             name = name,
-                            address = address,
+                            streetAddressLine1 = line1,
+                            streetAddressLine2 = line2,
+                            city = city,
+                            stateOrProvince = stateField,
+                            postalCode = postal,
+                            country = country,
                             contact = contact,
                             hfrId = hfrId,
                             ceaNumber = cea,
@@ -188,10 +198,15 @@ fun CertQNavHost(
                             navController.navigate(OnboardingStep.WELCOME.route)
                         }
                     },
-                    onSaveAndContinue = { name, address, contact, hfrId, cea, email, website ->
+                    onSaveAndContinue = { name, line1, line2, city, stateField, postal, country, contact, hfrId, cea, email, website ->
                         viewModel.saveInstituteAndContinue(
                             name = name,
-                            address = address,
+                            streetAddressLine1 = line1,
+                            streetAddressLine2 = line2,
+                            city = city,
+                            stateOrProvince = stateField,
+                            postalCode = postal,
+                            country = country,
                             contact = contact,
                             hfrId = hfrId,
                             ceaNumber = cea,

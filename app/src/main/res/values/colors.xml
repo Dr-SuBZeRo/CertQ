@@ -2,4 +2,5 @@
 <resources>
     <color name="certq_ice_surface">#EAF3F9</color>
     <color name="certq_midnight_blue">#123B67</color>
+    <color name="certq_clinical_slate_bg">#0B1117</color>
 </resources>

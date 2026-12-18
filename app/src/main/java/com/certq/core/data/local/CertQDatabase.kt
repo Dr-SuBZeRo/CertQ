@@ -32,7 +32,7 @@ import com.certq.core.data.local.entity.PatientEntity
         CertificateEntity::class,
         AuditHistoryEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class CertQDatabase : RoomDatabase() {

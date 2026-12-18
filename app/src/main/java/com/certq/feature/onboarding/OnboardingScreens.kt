@@ -1,20 +1,34 @@
 package com.certq.feature.onboarding
 
+import android.app.Activity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,12 +39,12 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -43,22 +57,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.certq.R
 import com.certq.core.data.local.entity.CertificateNumberingConfigEntity
 import com.certq.core.data.local.entity.DepartmentEntity
@@ -78,12 +106,18 @@ import com.certq.core.designsystem.component.StatusBadgeTone
 import com.certq.core.designsystem.theme.CertQColors
 import com.certq.core.designsystem.theme.CertQSpacing
 import com.certq.core.designsystem.theme.CertQTheme
+import com.certq.core.designsystem.theme.rememberReducedMotionEnabled
 import com.certq.core.domain.model.CertificateNumberPreviewFormatter
+import com.certq.core.domain.model.OfflineAddressCatalog
 import com.certq.core.domain.model.OnboardingStep
 import com.certq.core.domain.model.SignatureMode
-import com.certq.feature.doctors.MedicalCouncilSelectorScreen
+import com.certq.core.domain.model.StructuredAddress
 import com.certq.core.domain.validation.DoctorValidationResult
 import com.certq.core.domain.validation.InstituteValidationResult
+import com.certq.core.domain.validation.SetupValidators
+import com.certq.feature.doctors.MedicalCouncilSelectorScreen
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun WelcomeScreen(
@@ -91,94 +125,160 @@ fun WelcomeScreen(
     onExploreFirst: () -> Unit,
 ) {
     var showRestoreDialog by remember { mutableStateOf(false) }
-    val ext = CertQTheme.colors
+    val reducedMotion = rememberReducedMotionEnabled()
+    val animateContinuously = rememberWelcomeAnimationsActive(reducedMotion)
+    var bentoVisible by remember { mutableStateOf(reducedMotion) }
 
-    Surface(
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previousLightStatusBars = controller?.isAppearanceLightStatusBars
+        val previousLightNavBars = controller?.isAppearanceLightNavigationBars
+        if (controller != null) {
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            if (controller != null) {
+                if (previousLightStatusBars != null) {
+                    controller.isAppearanceLightStatusBars = previousLightStatusBars
+                }
+                if (previousLightNavBars != null) {
+                    controller.isAppearanceLightNavigationBars = previousLightNavBars
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(reducedMotion) {
+        if (!reducedMotion) {
+            bentoVisible = true
+        }
+    }
+
+    val appName = stringResource(R.string.app_name)
+    val tagline = stringResource(R.string.app_tagline)
+    val attribution = stringResource(R.string.splash_attribution)
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .systemBarsPadding(),
-        color = MaterialTheme.colorScheme.background,
+            .background(ClinicalSlateTokens.BaseCanvas)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.large),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally,
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
         ) {
+            val viewportHeight = maxHeight
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = CertQSpacing.extraLarge),
+                    .heightIn(min = viewportHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(CertQSpacing.medium),
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.certq_welcome_icon),
-                    contentDescription = stringResource(R.string.app_name),
-                    modifier = Modifier.size(108.dp),
-                    contentScale = ContentScale.Fit,
-                )
-
+                // Upper Clinical Bento Grid (Rows 1, 2, 3)
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(CertQSpacing.fine),
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center,
+                    // Row 1 — Brand Identity Hero Tile
+                    WelcomeHeroBentoTile(
+                        appName = appName,
+                        tagline = tagline,
+                        animateContinuously = animateContinuously,
+                        reducedMotion = reducedMotion,
+                        modifier = Modifier.bentoStaggeredEntrance(
+                            visible = bentoVisible,
+                            delayMs = 0L,
+                            reducedMotion = reducedMotion,
+                        ),
                     )
-                    Text(
-                        text = stringResource(R.string.app_tagline),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = ext.mutedText,
-                        textAlign = TextAlign.Center,
+
+                    // Row 2 — Primary Privacy Assurance Tile
+                    PrivacyAssuranceBentoTile(
+                        modifier = Modifier.bentoStaggeredEntrance(
+                            visible = bentoVisible,
+                            delayMs = 60L,
+                            reducedMotion = reducedMotion,
+                        ),
                     )
+
+                    // Row 3 — Two Equal-Width Micro-Trust Tiles
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max)
+                            .bentoStaggeredEntrance(
+                                visible = bentoVisible,
+                                delayMs = 120L,
+                                reducedMotion = reducedMotion,
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        MicroTrustBentoTile(
+                            icon = Icons.Rounded.Lock,
+                            iconDescription = "Local-only storage",
+                            title = "Local-Only Storage",
+                            description = "Data never leaves your device.",
+                            accentColor = ClinicalSlateTokens.ClinicalCyan,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                        MicroTrustBentoTile(
+                            icon = Icons.Rounded.VisibilityOff,
+                            iconDescription = "Zero telemetry",
+                            title = "Zero Telemetry",
+                            description = "No accounts, ads, or analytics.",
+                            accentColor = ClinicalSlateTokens.ClinicalTeal,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(CertQSpacing.small))
+                // Row 4 — Action Dock
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
+                        .bentoStaggeredEntrance(
+                            visible = bentoVisible,
+                            delayMs = 180L,
+                            reducedMotion = reducedMotion,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    WelcomePrimaryCtaButton(
+                        text = "Get Started",
+                        onClick = onGetStarted,
+                        animateSheen = animateContinuously,
+                        reducedMotion = reducedMotion,
+                    )
 
-                CertQInfoPanel(
-                    title = "Offline-First & Account-Free",
-                    body = "CertQ works 100% offline with local-only storage. No registration, no cloud account, no analytics, and no advertisements.",
-                    tone = InfoPanelTone.INFO,
-                    icon = Icons.Rounded.Shield,
-                )
-            }
+                    WelcomeSecondaryRestoreButton(
+                        text = "Restore from Backup",
+                        onClick = { showRestoreDialog = true },
+                        reducedMotion = reducedMotion,
+                    )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = CertQSpacing.large),
-                verticalArrangement = Arrangement.spacedBy(CertQSpacing.small),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                CertQPrimaryButton(
-                    text = "Get Started",
-                    onClick = onGetStarted,
-                )
+                    WelcomeExploreLink(
+                        text = "Explore app before finishing setup",
+                        onClick = onExploreFirst,
+                    )
 
-                CertQSecondaryButton(
-                    text = "Restore from Backup",
-                    onClick = { showRestoreDialog = true },
-                    leadingIcon = Icons.Rounded.Restore,
-                )
-
-                CertQGhostButton(
-                    text = "Explore app before finishing setup",
-                    onClick = onExploreFirst,
-                )
-
-                Text(
-                    text = stringResource(R.string.splash_attribution),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ext.mutedText,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = CertQSpacing.small),
-                )
+                    WelcomeAttributionFooter(
+                        fullAttributionSemanticText = attribution,
+                        animateHeartbeat = animateContinuously,
+                        reducedMotion = reducedMotion,
+                    )
+                }
             }
         }
     }
@@ -212,6 +312,7 @@ private fun OnboardingScaffold(
     onBack: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val reducedMotion = rememberReducedMotionEnabled()
     Scaffold(
         topBar = {
             Column {
@@ -228,12 +329,19 @@ private fun OnboardingScaffold(
                         }
                     },
                 )
-                LinearProgressIndicator(
-                    progress = { stepIndex.toFloat() / totalSteps.toFloat() },
+                Surface(
+                    color = ClinicalSlateTokens.BaseCanvas,
                     modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = CertQTheme.colors.infoSurface,
-                )
+                ) {
+                    ClinicalOnboardingStepProgress(
+                        currentStep = stepIndex,
+                        totalSteps = totalSteps,
+                        stepLabel = title,
+                        subtitle = subtitle,
+                        reducedMotion = reducedMotion,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
             }
         },
     ) { innerPadding ->
@@ -251,11 +359,6 @@ private fun OnboardingScaffold(
                     .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.large),
                 verticalArrangement = Arrangement.spacedBy(CertQSpacing.large),
             ) {
-                Text(
-                    text = "Step $stepIndex of $totalSteps — $subtitle",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
                 content()
             }
         }
@@ -267,12 +370,29 @@ fun InstituteProfileSetupScreen(
     institute: InstituteEntity?,
     availableInstitutes: List<InstituteEntity>,
     errors: InstituteValidationResult,
+    isSaving: Boolean,
+    saveSucceeded: Boolean,
+    saveError: String?,
     onResetErrors: () -> Unit,
-    onClearFieldError: (name: Boolean, address: Boolean, contact: Boolean, email: Boolean, website: Boolean) -> Unit,
-    onSelectExistingInstitute: (Long) -> Unit,
+    onClearFieldError: (
+        name: Boolean,
+        line1: Boolean,
+        city: Boolean,
+        state: Boolean,
+        postal: Boolean,
+        country: Boolean,
+        contact: Boolean,
+        email: Boolean,
+        website: Boolean,
+    ) -> Unit,
     onDraftPersist: (
         name: String,
-        address: String,
+        streetAddressLine1: String,
+        streetAddressLine2: String,
+        city: String,
+        stateOrProvince: String,
+        postalCode: String,
+        country: String,
         contact: String,
         hfrId: String,
         ceaNumber: String,
@@ -282,7 +402,12 @@ fun InstituteProfileSetupScreen(
     onBack: () -> Unit,
     onSaveAndContinue: (
         name: String,
-        address: String,
+        streetAddressLine1: String,
+        streetAddressLine2: String,
+        city: String,
+        stateOrProvince: String,
+        postalCode: String,
+        country: String,
         contact: String,
         hfrId: String,
         ceaNumber: String,
@@ -290,191 +415,534 @@ fun InstituteProfileSetupScreen(
         website: String,
     ) -> Unit,
 ) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    val animateContinuously = rememberWelcomeAnimationsActive(reducedMotion)
+    var bentoVisible by remember { mutableStateOf(reducedMotion) }
+    var optionalExpanded by rememberSaveable { mutableStateOf(false) }
+    var shakeTrigger by remember { mutableIntStateOf(0) }
+
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previousLightStatusBars = controller?.isAppearanceLightStatusBars
+        val previousLightNavBars = controller?.isAppearanceLightNavigationBars
+        if (controller != null) {
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            if (controller != null) {
+                if (previousLightStatusBars != null) controller.isAppearanceLightStatusBars = previousLightStatusBars
+                if (previousLightNavBars != null) controller.isAppearanceLightNavigationBars = previousLightNavBars
+            }
+        }
+    }
+
+    LaunchedEffect(reducedMotion) {
+        if (!reducedMotion) {
+            bentoVisible = true
+        }
+    }
+
     var name by rememberSaveable(institute?.id) { mutableStateOf(institute?.name ?: "") }
-    var address by rememberSaveable(institute?.id) { mutableStateOf(institute?.address ?: "") }
+    var streetAddressLine1 by rememberSaveable(institute?.id) {
+        mutableStateOf(institute?.streetAddressLine1?.ifBlank { institute.address } ?: "")
+    }
+    var streetAddressLine2 by rememberSaveable(institute?.id) { mutableStateOf(institute?.streetAddressLine2 ?: "") }
+    var city by rememberSaveable(institute?.id) { mutableStateOf(institute?.city ?: "") }
+    var stateOrProvince by rememberSaveable(institute?.id) { mutableStateOf(institute?.stateOrProvince ?: "") }
+    var postalCode by rememberSaveable(institute?.id) { mutableStateOf(institute?.postalCode ?: "") }
+    var country by rememberSaveable(institute?.id) {
+        mutableStateOf(institute?.country?.ifBlank { StructuredAddress.DEFAULT_COUNTRY } ?: StructuredAddress.DEFAULT_COUNTRY)
+    }
     var contact by rememberSaveable(institute?.id) { mutableStateOf(institute?.contactNumber ?: "") }
     var hfrId by rememberSaveable(institute?.id) { mutableStateOf(institute?.hfrId ?: "") }
     var ceaNumber by rememberSaveable(institute?.id) { mutableStateOf(institute?.ceaNumber ?: "") }
     var email by rememberSaveable(institute?.id) { mutableStateOf(institute?.email ?: "") }
     var website by rememberSaveable(institute?.id) { mutableStateOf(institute?.website ?: "") }
-    var selectedExistingId by rememberSaveable(institute?.id) { mutableStateOf(institute?.id) }
+
+    val focusManager = LocalFocusManager.current
+    val coroutineScope = rememberCoroutineScope()
+    val nameRequester = remember { BringIntoViewRequester() }
+    val line1Requester = remember { BringIntoViewRequester() }
+    val cityRequester = remember { BringIntoViewRequester() }
+    val stateRequester = remember { BringIntoViewRequester() }
+    val postalRequester = remember { BringIntoViewRequester() }
+    val countryRequester = remember { BringIntoViewRequester() }
+    val contactRequester = remember { BringIntoViewRequester() }
+
+    val citySuggestions = remember(availableInstitutes) {
+        availableInstitutes.mapNotNull { it.city.trim().takeIf { c -> c.isNotEmpty() } }.distinct()
+    }
+    val stateSuggestions = remember(availableInstitutes) {
+        (availableInstitutes.mapNotNull { it.stateOrProvince.trim().takeIf { s -> s.isNotEmpty() } } +
+            OfflineAddressCatalog.indianStatesAndUTs).distinct()
+    }
+    val countrySuggestions = remember(availableInstitutes) {
+        (availableInstitutes.mapNotNull { it.country.trim().takeIf { c -> c.isNotEmpty() } } +
+            OfflineAddressCatalog.countries).distinct()
+    }
 
     LaunchedEffect(Unit) {
         onResetErrors()
     }
 
     val latestPersist by rememberUpdatedState {
-        onDraftPersist(name, address, contact, hfrId, ceaNumber, email, website)
+        onDraftPersist(
+            name,
+            streetAddressLine1,
+            streetAddressLine2,
+            city,
+            stateOrProvince,
+            postalCode,
+            country,
+            contact,
+            hfrId,
+            ceaNumber,
+            email,
+            website,
+        )
     }
 
     DisposableEffect(Unit) {
         onDispose { latestPersist() }
     }
 
-    OnboardingScaffold(
-        stepIndex = 1,
-        title = "Institute Setup",
-        subtitle = "Create or select your clinic / hospital",
-        onBack = {
-            latestPersist()
-            onBack()
-        },
-    ) {
-        if (availableInstitutes.isNotEmpty()) {
-            val ext = CertQTheme.colors
-            Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                Text(
-                    text = "Existing Institutes",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "Select an existing institute to continue, or update its details below.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ext.mutedText,
-                )
-                availableInstitutes.forEach { item ->
-                    val isSelected = selectedExistingId == item.id
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else ext.subtleBorder),
-                        color = if (isSelected) ext.selectedSurface else MaterialTheme.colorScheme.surface,
-                        onClick = { selectedExistingId = item.id },
+    val isIndia = country.trim().equals("India", ignoreCase = true) || country.trim().equals("IN", ignoreCase = true)
+    val nameValid = name.trim().isNotEmpty()
+    val line1Valid = streetAddressLine1.trim().isNotEmpty()
+    val cityValid = city.trim().isNotEmpty()
+    val stateValid = stateOrProvince.trim().isNotEmpty()
+    val postalValid = SetupValidators.validatePostalCode(postalCode, country) == null
+    val countryValid = country.trim().isNotEmpty()
+    val contactValid = contact.trim().count { it.isDigit() } >= 6
+    val allRequiredValid = nameValid && line1Valid && cityValid && stateValid && postalValid && countryValid && contactValid
+
+    val submitInstitute = {
+        focusManager.clearFocus()
+        val validation = SetupValidators.validateInstituteStructured(
+            name = name,
+            streetAddressLine1 = streetAddressLine1,
+            city = city,
+            stateOrProvince = stateOrProvince,
+            postalCode = postalCode,
+            country = country,
+            contactNumber = contact,
+            email = email,
+            website = website,
+        )
+        if (!validation.isValid) {
+            shakeTrigger++
+            if (validation.emailError != null || validation.websiteError != null) {
+                optionalExpanded = true
+            }
+            coroutineScope.launch {
+                delay(50)
+                when {
+                    validation.nameError != null -> nameRequester.bringIntoView()
+                    validation.streetAddressLine1Error != null -> line1Requester.bringIntoView()
+                    validation.cityError != null -> cityRequester.bringIntoView()
+                    validation.stateOrProvinceError != null -> stateRequester.bringIntoView()
+                    validation.postalCodeError != null -> postalRequester.bringIntoView()
+                    validation.countryError != null -> countryRequester.bringIntoView()
+                    validation.contactError != null -> contactRequester.bringIntoView()
+                }
+            }
+        }
+        onSaveAndContinue(
+            name,
+            streetAddressLine1,
+            streetAddressLine2,
+            city,
+            stateOrProvince,
+            postalCode,
+            country,
+            contact,
+            hfrId,
+            ceaNumber,
+            email,
+            website,
+        )
+    }
+
+    Scaffold(
+        containerColor = ClinicalSlateTokens.BaseCanvas,
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ClinicalSlateTokens.BaseCanvas)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    IconButton(
+                        onClick = {
+                            latestPersist()
+                            onBack()
+                        },
+                        modifier = Modifier.size(48.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(CertQSpacing.cardPadding),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = { selectedExistingId = item.id },
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(start = CertQSpacing.small),
-                                verticalArrangement = Arrangement.spacedBy(CertQSpacing.fine),
-                            ) {
-                                Text(
-                                    text = item.name.ifBlank { "Unnamed Institute Draft" },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (isSelected) ext.onSelectedSurface else MaterialTheme.colorScheme.onSurface,
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = ClinicalSlateTokens.PrimaryText,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Institute Setup",
+                            color = ClinicalSlateTokens.PrimaryText,
+                            fontSize = 20.sp,
+                            lineHeight = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Text(
+                            text = "Create your clinic / hospital",
+                            color = ClinicalSlateTokens.SecondaryText,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
+
+                ClinicalOnboardingStepProgress(
+                    currentStep = 1,
+                    totalSteps = 7,
+                    stepLabel = "Institute Setup",
+                    subtitle = "Create your clinic / hospital",
+                    reducedMotion = reducedMotion,
+                    modifier = Modifier.bentoStaggeredEntrance(bentoVisible, 0L, reducedMotion),
+                )
+            }
+        },
+        bottomBar = {
+            InstituteSaveActionDock(
+                allRequiredValid = allRequiredValid,
+                isSaving = isSaving,
+                saveSucceeded = saveSucceeded,
+                saveError = saveError,
+                animateContinuously = animateContinuously,
+                reducedMotion = reducedMotion,
+                onSaveClick = submitInstitute,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .bentoStaggeredEntrance(bentoVisible, 180L, reducedMotion),
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Card 1: Required Institute Details Bento Card
+                ClinicalBentoSurface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bentoStaggeredEntrance(bentoVisible, 60L, reducedMotion),
+                    backgroundColor = ClinicalSlateTokens.ElevatedTile,
+                    cornerRadius = 18.dp,
+                ) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .drawBehind {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            ClinicalSlateTokens.ClinicalCyan.copy(alpha = 0.08f),
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(size.width * 0.88f, 24.dp.toPx()),
+                                        radius = 110.dp.toPx(),
+                                    ),
+                                    center = Offset(size.width * 0.88f, 24.dp.toPx()),
+                                    radius = 110.dp.toPx(),
                                 )
-                                if (item.address.isNotBlank()) {
-                                    Text(
-                                        text = item.address,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = ext.mutedText,
+                            }
+                            .padding(16.dp),
+                    ) {
+                        val fontScale = LocalDensity.current.fontScale
+                        val useTwoCols = maxWidth >= 340.dp && fontScale <= 1.3f
+
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Institute Details",
+                                    color = ClinicalSlateTokens.PrimaryText,
+                                    fontSize = 16.sp,
+                                    lineHeight = 22.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                Text(
+                                    text = "Required for official clinic letterheads and certificate records (* required)",
+                                    color = ClinicalSlateTokens.SecondaryText,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp,
+                                )
+                            }
+
+                            ClinicalBentoTextField(
+                                value = name,
+                                onValueChange = {
+                                    name = it
+                                    if (it.isNotBlank()) onClearFieldError(true, false, false, false, false, false, false, false, false)
+                                },
+                                label = "Institute / Clinic / Hospital Name",
+                                isRequired = true,
+                                isValid = nameValid,
+                                errorMessage = errors.nameError,
+                                shakeTrigger = shakeTrigger,
+                                reducedMotion = reducedMotion,
+                                imeAction = ImeAction.Next,
+                                modifier = Modifier.bringIntoViewRequester(nameRequester),
+                            )
+
+                            ClinicalBentoTextField(
+                                value = streetAddressLine1,
+                                onValueChange = {
+                                    streetAddressLine1 = it
+                                    if (it.isNotBlank()) onClearFieldError(false, true, false, false, false, false, false, false, false)
+                                },
+                                label = "Street Address Line 1",
+                                isRequired = true,
+                                isValid = line1Valid,
+                                errorMessage = errors.streetAddressLine1Error,
+                                shakeTrigger = shakeTrigger,
+                                reducedMotion = reducedMotion,
+                                imeAction = ImeAction.Next,
+                                modifier = Modifier.bringIntoViewRequester(line1Requester),
+                            )
+
+                            ClinicalBentoTextField(
+                                value = streetAddressLine2,
+                                onValueChange = { streetAddressLine2 = it },
+                                label = "Street Address Line 2 (Optional)",
+                                isRequired = false,
+                                isValid = false,
+                                reducedMotion = reducedMotion,
+                                imeAction = ImeAction.Next,
+                            )
+
+                            if (useTwoCols) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    ClinicalBentoTextField(
+                                        value = city,
+                                        onValueChange = {
+                                            city = it
+                                            if (it.isNotBlank()) onClearFieldError(false, false, true, false, false, false, false, false, false)
+                                        },
+                                        label = "City",
+                                        isRequired = true,
+                                        isValid = cityValid,
+                                        errorMessage = errors.cityError,
+                                        shakeTrigger = shakeTrigger,
+                                        reducedMotion = reducedMotion,
+                                        offlineSuggestions = citySuggestions,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .bringIntoViewRequester(cityRequester),
+                                    )
+                                    ClinicalBentoTextField(
+                                        value = stateOrProvince,
+                                        onValueChange = {
+                                            stateOrProvince = it
+                                            if (it.isNotBlank()) onClearFieldError(false, false, false, true, false, false, false, false, false)
+                                        },
+                                        label = "State / Province",
+                                        isRequired = true,
+                                        isValid = stateValid,
+                                        errorMessage = errors.stateOrProvinceError,
+                                        shakeTrigger = shakeTrigger,
+                                        reducedMotion = reducedMotion,
+                                        offlineSuggestions = stateSuggestions,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .bringIntoViewRequester(stateRequester),
                                     )
                                 }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    ClinicalBentoTextField(
+                                        value = postalCode,
+                                        onValueChange = {
+                                            postalCode = it
+                                            if (SetupValidators.validatePostalCode(it, country) == null) {
+                                                onClearFieldError(false, false, false, false, true, false, false, false, false)
+                                            }
+                                        },
+                                        label = if (isIndia) "PIN Code" else "Postal / ZIP Code",
+                                        isRequired = true,
+                                        isValid = postalValid,
+                                        errorMessage = errors.postalCodeError,
+                                        shakeTrigger = shakeTrigger,
+                                        reducedMotion = reducedMotion,
+                                        keyboardType = if (isIndia) KeyboardType.Number else KeyboardType.Text,
+                                        capitalization = KeyboardCapitalization.Characters,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .bringIntoViewRequester(postalRequester),
+                                    )
+                                    ClinicalBentoTextField(
+                                        value = country,
+                                        onValueChange = {
+                                            country = it
+                                            if (it.isNotBlank()) onClearFieldError(false, false, false, false, false, true, false, false, false)
+                                        },
+                                        label = "Country",
+                                        isRequired = true,
+                                        isValid = countryValid,
+                                        errorMessage = errors.countryError,
+                                        shakeTrigger = shakeTrigger,
+                                        reducedMotion = reducedMotion,
+                                        offlineSuggestions = countrySuggestions,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .bringIntoViewRequester(countryRequester),
+                                    )
+                                }
+                            } else {
+                                ClinicalBentoTextField(
+                                    value = city,
+                                    onValueChange = {
+                                        city = it
+                                        if (it.isNotBlank()) onClearFieldError(false, false, true, false, false, false, false, false, false)
+                                    },
+                                    label = "City",
+                                    isRequired = true,
+                                    isValid = cityValid,
+                                    errorMessage = errors.cityError,
+                                    shakeTrigger = shakeTrigger,
+                                    reducedMotion = reducedMotion,
+                                    offlineSuggestions = citySuggestions,
+                                    modifier = Modifier.bringIntoViewRequester(cityRequester),
+                                )
+                                ClinicalBentoTextField(
+                                    value = stateOrProvince,
+                                    onValueChange = {
+                                        stateOrProvince = it
+                                        if (it.isNotBlank()) onClearFieldError(false, false, false, true, false, false, false, false, false)
+                                    },
+                                    label = "State / Province",
+                                    isRequired = true,
+                                    isValid = stateValid,
+                                    errorMessage = errors.stateOrProvinceError,
+                                    shakeTrigger = shakeTrigger,
+                                    reducedMotion = reducedMotion,
+                                    offlineSuggestions = stateSuggestions,
+                                    modifier = Modifier.bringIntoViewRequester(stateRequester),
+                                )
+                                ClinicalBentoTextField(
+                                    value = postalCode,
+                                    onValueChange = {
+                                        postalCode = it
+                                        if (SetupValidators.validatePostalCode(it, country) == null) {
+                                            onClearFieldError(false, false, false, false, true, false, false, false, false)
+                                        }
+                                    },
+                                    label = if (isIndia) "PIN Code" else "Postal / ZIP Code",
+                                    isRequired = true,
+                                    isValid = postalValid,
+                                    errorMessage = errors.postalCodeError,
+                                    shakeTrigger = shakeTrigger,
+                                    reducedMotion = reducedMotion,
+                                    keyboardType = if (isIndia) KeyboardType.Number else KeyboardType.Text,
+                                    capitalization = KeyboardCapitalization.Characters,
+                                    modifier = Modifier.bringIntoViewRequester(postalRequester),
+                                )
+                                ClinicalBentoTextField(
+                                    value = country,
+                                    onValueChange = {
+                                        country = it
+                                        if (it.isNotBlank()) onClearFieldError(false, false, false, false, false, true, false, false, false)
+                                    },
+                                    label = "Country",
+                                    isRequired = true,
+                                    isValid = countryValid,
+                                    errorMessage = errors.countryError,
+                                    shakeTrigger = shakeTrigger,
+                                    reducedMotion = reducedMotion,
+                                    offlineSuggestions = countrySuggestions,
+                                    modifier = Modifier.bringIntoViewRequester(countryRequester),
+                                )
                             }
+
+                            ClinicalBentoTextField(
+                                value = contact,
+                                onValueChange = {
+                                    contact = it
+                                    if (it.count { ch -> ch.isDigit() } >= 6) {
+                                        onClearFieldError(false, false, false, false, false, false, true, false, false)
+                                    }
+                                },
+                                label = "Primary Contact Number",
+                                isRequired = true,
+                                isValid = contactValid,
+                                errorMessage = errors.contactError,
+                                shakeTrigger = shakeTrigger,
+                                reducedMotion = reducedMotion,
+                                keyboardType = KeyboardType.Phone,
+                                imeAction = if (optionalExpanded) ImeAction.Next else ImeAction.Done,
+                                onImeAction = if (!optionalExpanded) submitInstitute else null,
+                                modifier = Modifier.bringIntoViewRequester(contactRequester),
+                            )
                         }
                     }
                 }
-                val chosenValid = availableInstitutes.firstOrNull {
-                    it.id == selectedExistingId &&
-                        it.name.isNotBlank() &&
-                        it.address.isNotBlank() &&
-                        it.contactNumber.isNotBlank()
-                }
-                if (chosenValid != null) {
-                    CertQSecondaryButton(
-                        text = "Use Selected Institute",
-                        onClick = { onSelectExistingInstitute(chosenValid.id) },
-                    )
-                }
+
+                // Card 2: Collapsible Optional Details Bento Accordion
+                AdditionalInstituteDetailsAccordion(
+                    expanded = optionalExpanded,
+                    onToggle = { optionalExpanded = !optionalExpanded },
+                    hfrId = hfrId,
+                    onHfrIdChange = { hfrId = it },
+                    ceaNumber = ceaNumber,
+                    onCeaNumberChange = { ceaNumber = it },
+                    email = email,
+                    onEmailChange = {
+                        email = it
+                        onClearFieldError(false, false, false, false, false, false, false, true, false)
+                    },
+                    emailError = errors.emailError,
+                    website = website,
+                    onWebsiteChange = {
+                        website = it
+                        onClearFieldError(false, false, false, false, false, false, false, false, true)
+                    },
+                    websiteError = errors.websiteError,
+                    shakeTrigger = shakeTrigger,
+                    reducedMotion = reducedMotion,
+                    modifier = Modifier.bentoStaggeredEntrance(bentoVisible, 120L, reducedMotion),
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
             }
-            HorizontalDivider(color = CertQTheme.colors.subtleBorder)
         }
-
-        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-            Text(
-                text = if (availableInstitutes.isNotEmpty()) "Institute Details" else "Required Institute Details",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            CertQFormTextField(
-                value = name,
-                onValueChange = {
-                    name = it
-                    if (it.isNotBlank()) onClearFieldError(true, false, false, false, false)
-                },
-                label = "Institute / Clinic Name *",
-                errorMessage = errors.nameError,
-                imeAction = ImeAction.Next,
-            )
-            CertQFormTextField(
-                value = address,
-                onValueChange = {
-                    address = it
-                    if (it.isNotBlank()) onClearFieldError(false, true, false, false, false)
-                },
-                label = "Full Address *",
-                errorMessage = errors.addressError,
-                singleLine = false,
-                minLines = 2,
-                imeAction = ImeAction.Next,
-            )
-            CertQFormTextField(
-                value = contact,
-                onValueChange = {
-                    contact = it
-                    if (it.count { ch -> ch.isDigit() } >= 6) onClearFieldError(false, false, true, false, false)
-                },
-                label = "Primary Contact Number *",
-                errorMessage = errors.contactError,
-                imeAction = ImeAction.Next,
-                keyboardType = KeyboardType.Phone,
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-            Text(
-                text = "Optional Details",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            CertQFormTextField(
-                value = hfrId,
-                onValueChange = { hfrId = it },
-                label = "ABDM HFR ID (Optional)",
-                imeAction = ImeAction.Next,
-            )
-            CertQFormTextField(
-                value = ceaNumber,
-                onValueChange = { ceaNumber = it },
-                label = "CEA Registration Number (Optional)",
-                imeAction = ImeAction.Next,
-            )
-            CertQFormTextField(
-                value = email,
-                onValueChange = {
-                    email = it
-                    onClearFieldError(false, false, false, true, false)
-                },
-                label = "Email (Optional)",
-                errorMessage = errors.emailError,
-                imeAction = ImeAction.Next,
-                keyboardType = KeyboardType.Email,
-            )
-            CertQFormTextField(
-                value = website,
-                onValueChange = {
-                    website = it
-                    onClearFieldError(false, false, false, false, true)
-                },
-                label = "Website (Optional)",
-                errorMessage = errors.websiteError,
-                imeAction = ImeAction.Done,
-                keyboardType = KeyboardType.Uri,
-            )
-        }
-
-        CertQPrimaryButton(
-            text = "Save & Continue to Doctor",
-            onClick = { onSaveAndContinue(name, address, contact, hfrId, ceaNumber, email, website) },
-        )
     }
 }
 

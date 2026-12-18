@@ -13,6 +13,7 @@ import com.certq.core.data.local.entity.DoctorInstituteAssociationEntity
 import com.certq.core.data.local.entity.InstituteEntity
 import com.certq.core.data.preferences.OnboardingPreferencesDataStore
 import com.certq.core.data.preferences.OnboardingPreferencesState
+import com.certq.core.domain.model.AddressFormatter
 import com.certq.core.domain.model.OnboardingStep
 import com.certq.core.domain.model.SignatureMode
 import com.certq.core.domain.validation.SetupValidators
@@ -117,22 +118,63 @@ class SetupRepositoryImpl @Inject constructor(
      */
     suspend fun saveInstituteDraft(
         name: String,
-        address: String,
+        address: String = "",
         contact: String,
         hfrId: String,
         ceaNumber: String,
         email: String,
         website: String,
+        streetAddressLine1: String = "",
+        streetAddressLine2: String = "",
+        city: String = "",
+        stateOrProvince: String = "",
+        postalCode: String = "",
+        country: String = "",
         recordAudit: Boolean = false,
     ): Long {
         val prefs = prefsDataStore.state.first()
         val existing = prefs.activeInstituteId?.let { instituteDao.getById(it) }
             ?: instituteDao.getPrimaryInstitute()
+
+        val hasUserInput = name.isNotBlank() ||
+            address.isNotBlank() ||
+            streetAddressLine1.isNotBlank() ||
+            streetAddressLine2.isNotBlank() ||
+            city.isNotBlank() ||
+            stateOrProvince.isNotBlank() ||
+            postalCode.isNotBlank() ||
+            contact.isNotBlank() ||
+            hfrId.isNotBlank() ||
+            ceaNumber.isNotBlank() ||
+            email.isNotBlank() ||
+            website.isNotBlank()
+
+        // First-launch rule: never auto-create an empty/unnamed institute draft row.
+        if (existing == null && !recordAudit && !hasUserInput) {
+            return 0L
+        }
+
+        val canonicalAddress = AddressFormatter.formatCanonical(
+            streetAddressLine1 = streetAddressLine1,
+            streetAddressLine2 = streetAddressLine2,
+            city = city,
+            stateOrProvince = stateOrProvince,
+            postalCode = postalCode,
+            country = country,
+            legacyFallback = address.ifBlank { existing?.address ?: "" },
+        )
+
         val now = System.currentTimeMillis()
         val entity = InstituteEntity(
             id = existing?.id ?: 0L,
             name = name,
-            address = address,
+            address = canonicalAddress,
+            streetAddressLine1 = streetAddressLine1.trim(),
+            streetAddressLine2 = streetAddressLine2.trim().ifEmpty { null },
+            city = city.trim(),
+            stateOrProvince = stateOrProvince.trim(),
+            postalCode = postalCode.trim(),
+            country = country.trim(),
             contactNumber = contact,
             hfrId = hfrId.ifBlank { null },
             ceaNumber = ceaNumber.ifBlank { null },

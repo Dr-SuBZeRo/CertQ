@@ -25,7 +25,10 @@ interface InstituteDao {
 
     @Query(
         "SELECT * FROM institutes WHERE isArchived = 0 AND " +
-            "(name LIKE '%' || :query || '%' OR address LIKE '%' || :query || '%' OR contactNumber LIKE '%' || :query || '%') " +
+            "(name LIKE '%' || :query || '%' OR address LIKE '%' || :query || '%' OR " +
+            "streetAddressLine1 LIKE '%' || :query || '%' OR city LIKE '%' || :query || '%' OR " +
+            "stateOrProvince LIKE '%' || :query || '%' OR postalCode LIKE '%' || :query || '%' OR " +
+            "country LIKE '%' || :query || '%' OR contactNumber LIKE '%' || :query || '%') " +
             "ORDER BY name ASC",
     )
     fun searchActive(query: String): Flow<List<InstituteEntity>>

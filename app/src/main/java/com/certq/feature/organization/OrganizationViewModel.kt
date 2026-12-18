@@ -95,6 +95,11 @@ class OrganizationViewModel @Inject constructor(
     fun clearInstituteFieldError(
         name: Boolean = false,
         address: Boolean = false,
+        line1: Boolean = false,
+        city: Boolean = false,
+        state: Boolean = false,
+        postal: Boolean = false,
+        country: Boolean = false,
         contact: Boolean = false,
         email: Boolean = false,
         website: Boolean = false,
@@ -103,6 +108,11 @@ class OrganizationViewModel @Inject constructor(
         _instituteErrors.value = curr.copy(
             nameError = if (name) null else curr.nameError,
             addressError = if (address) null else curr.addressError,
+            streetAddressLine1Error = if (line1) null else curr.streetAddressLine1Error,
+            cityError = if (city) null else curr.cityError,
+            stateOrProvinceError = if (state) null else curr.stateOrProvinceError,
+            postalCodeError = if (postal) null else curr.postalCodeError,
+            countryError = if (country) null else curr.countryError,
             contactError = if (contact) null else curr.contactError,
             emailError = if (email) null else curr.emailError,
             websiteError = if (website) null else curr.websiteError,
@@ -116,7 +126,7 @@ class OrganizationViewModel @Inject constructor(
     fun saveInstitute(
         existingId: Long?,
         name: String,
-        address: String,
+        address: String = "",
         contactNumber: String,
         hfrId: String,
         ceaNumber: String,
@@ -125,14 +135,34 @@ class OrganizationViewModel @Inject constructor(
         logoPath: String?,
         customHeaderPath: String?,
         letterheadId: Int = 1,
+        streetAddressLine1: String? = null,
+        streetAddressLine2: String? = null,
+        city: String? = null,
+        stateOrProvince: String? = null,
+        postalCode: String? = null,
+        country: String? = null,
     ) {
-        val validation = SetupValidators.validateInstitute(
-            name = name,
-            address = address,
-            contactNumber = contactNumber,
-            email = email,
-            website = website,
-        )
+        val validation = if (streetAddressLine1 != null || city != null || stateOrProvince != null || postalCode != null || country != null) {
+            SetupValidators.validateInstituteStructured(
+                name = name,
+                streetAddressLine1 = streetAddressLine1.orEmpty(),
+                city = city.orEmpty(),
+                stateOrProvince = stateOrProvince.orEmpty(),
+                postalCode = postalCode.orEmpty(),
+                country = country.orEmpty(),
+                contactNumber = contactNumber,
+                email = email,
+                website = website,
+            )
+        } else {
+            SetupValidators.validateInstitute(
+                name = name,
+                address = address,
+                contactNumber = contactNumber,
+                email = email,
+                website = website,
+            )
+        }
         _instituteErrors.value = validation
         if (!validation.isValid) return
 
@@ -149,6 +179,12 @@ class OrganizationViewModel @Inject constructor(
                 logoPath = logoPath,
                 customHeaderPath = customHeaderPath,
                 letterheadId = letterheadId,
+                streetAddressLine1 = streetAddressLine1,
+                streetAddressLine2 = streetAddressLine2,
+                city = city,
+                stateOrProvince = stateOrProvince,
+                postalCode = postalCode,
+                country = country,
             )
             val currentActive = prefsDataStore.state.first().activeInstituteId
             if (currentActive == null) {

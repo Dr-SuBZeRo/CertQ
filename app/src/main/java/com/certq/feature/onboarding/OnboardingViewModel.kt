@@ -37,6 +37,15 @@ class OnboardingViewModel @Inject constructor(
     private val _instituteErrors = MutableStateFlow(InstituteValidationResult())
     val instituteErrors: StateFlow<InstituteValidationResult> = _instituteErrors.asStateFlow()
 
+    private val _isSavingInstitute = MutableStateFlow(false)
+    val isSavingInstitute: StateFlow<Boolean> = _isSavingInstitute.asStateFlow()
+
+    private val _instituteSaveSucceeded = MutableStateFlow(false)
+    val instituteSaveSucceeded: StateFlow<Boolean> = _instituteSaveSucceeded.asStateFlow()
+
+    private val _instituteSaveError = MutableStateFlow<String?>(null)
+    val instituteSaveError: StateFlow<String?> = _instituteSaveError.asStateFlow()
+
     private val _associationError = MutableStateFlow<String?>(null)
     val associationError: StateFlow<String?> = _associationError.asStateFlow()
 
@@ -66,11 +75,18 @@ class OnboardingViewModel @Inject constructor(
 
     fun resetInstituteErrors() {
         _instituteErrors.value = InstituteValidationResult()
+        _instituteSaveError.value = null
+        _instituteSaveSucceeded.value = false
     }
 
     fun clearInstituteFieldError(
         clearName: Boolean = false,
         clearAddress: Boolean = false,
+        clearLine1: Boolean = false,
+        clearCity: Boolean = false,
+        clearState: Boolean = false,
+        clearPostal: Boolean = false,
+        clearCountry: Boolean = false,
         clearContact: Boolean = false,
         clearEmail: Boolean = false,
         clearWebsite: Boolean = false,
@@ -79,6 +95,11 @@ class OnboardingViewModel @Inject constructor(
         _instituteErrors.value = curr.copy(
             nameError = if (clearName) null else curr.nameError,
             addressError = if (clearAddress) null else curr.addressError,
+            streetAddressLine1Error = if (clearLine1) null else curr.streetAddressLine1Error,
+            cityError = if (clearCity) null else curr.cityError,
+            stateOrProvinceError = if (clearState) null else curr.stateOrProvinceError,
+            postalCodeError = if (clearPostal) null else curr.postalCodeError,
+            countryError = if (clearCountry) null else curr.countryError,
             contactError = if (clearContact) null else curr.contactError,
             emailError = if (clearEmail) null else curr.emailError,
             websiteError = if (clearWebsite) null else curr.websiteError,
@@ -127,7 +148,12 @@ class OnboardingViewModel @Inject constructor(
 
     fun persistInstituteDraft(
         name: String,
-        address: String,
+        streetAddressLine1: String,
+        streetAddressLine2: String,
+        city: String,
+        stateOrProvince: String,
+        postalCode: String,
+        country: String,
         contact: String,
         hfrId: String,
         ceaNumber: String,
@@ -137,12 +163,17 @@ class OnboardingViewModel @Inject constructor(
         viewModelScope.launch {
             repository.saveInstituteDraft(
                 name = name,
-                address = address,
                 contact = contact,
                 hfrId = hfrId,
                 ceaNumber = ceaNumber,
                 email = email,
                 website = website,
+                streetAddressLine1 = streetAddressLine1,
+                streetAddressLine2 = streetAddressLine2,
+                city = city,
+                stateOrProvince = stateOrProvince,
+                postalCode = postalCode,
+                country = country,
                 recordAudit = false,
             )
         }
@@ -150,7 +181,12 @@ class OnboardingViewModel @Inject constructor(
 
     fun saveInstituteAndContinue(
         name: String,
-        address: String,
+        streetAddressLine1: String,
+        streetAddressLine2: String,
+        city: String,
+        stateOrProvince: String,
+        postalCode: String,
+        country: String,
         contact: String,
         hfrId: String,
         ceaNumber: String,
@@ -158,32 +194,69 @@ class OnboardingViewModel @Inject constructor(
         website: String,
         onSuccess: () -> Unit,
     ) {
-        val validation = SetupValidators.validateInstitute(
+        if (_isSavingInstitute.value) return
+        _instituteSaveError.value = null
+        _instituteSaveSucceeded.value = false
+
+        val validation = SetupValidators.validateInstituteStructured(
             name = name,
-            address = address,
+            streetAddressLine1 = streetAddressLine1,
+            city = city,
+            stateOrProvince = stateOrProvince,
+            postalCode = postalCode,
+            country = country,
             contactNumber = contact,
             email = email,
             website = website,
         )
         _instituteErrors.value = validation
         if (!validation.isValid) {
-            persistInstituteDraft(name, address, contact, hfrId, ceaNumber, email, website)
+            persistInstituteDraft(
+                name = name,
+                streetAddressLine1 = streetAddressLine1,
+                streetAddressLine2 = streetAddressLine2,
+                city = city,
+                stateOrProvince = stateOrProvince,
+                postalCode = postalCode,
+                country = country,
+                contact = contact,
+                hfrId = hfrId,
+                ceaNumber = ceaNumber,
+                email = email,
+                website = website,
+            )
             return
         }
 
+        _isSavingInstitute.value = true
         viewModelScope.launch {
-            repository.saveInstituteDraft(
-                name = name.trim(),
-                address = address.trim(),
-                contact = contact.trim(),
-                hfrId = hfrId.trim(),
-                ceaNumber = ceaNumber.trim(),
-                email = email.trim(),
-                website = website.trim(),
-                recordAudit = true,
-            )
-            repository.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
-            onSuccess()
+            runCatching {
+                val savedId = repository.saveInstituteDraft(
+                    name = name.trim(),
+                    contact = contact.trim(),
+                    hfrId = hfrId.trim(),
+                    ceaNumber = ceaNumber.trim(),
+                    email = email.trim(),
+                    website = website.trim(),
+                    streetAddressLine1 = streetAddressLine1.trim(),
+                    streetAddressLine2 = streetAddressLine2.trim(),
+                    city = city.trim(),
+                    stateOrProvince = stateOrProvince.trim(),
+                    postalCode = postalCode.trim(),
+                    country = country.trim(),
+                    recordAudit = true,
+                )
+                require(savedId > 0L) { "Unable to save institute details. Please try again." }
+                repository.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
+            }.onSuccess {
+                _isSavingInstitute.value = false
+                _instituteSaveSucceeded.value = true
+                onSuccess()
+            }.onFailure { err ->
+                _isSavingInstitute.value = false
+                _instituteSaveSucceeded.value = false
+                _instituteSaveError.value = err.message ?: "Failed to save institute details. Please retry."
+            }
         }
     }
 

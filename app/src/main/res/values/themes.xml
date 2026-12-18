@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.CertQ.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/certq_ice_surface</item>
+        <item name="windowSplashScreenBackground">@color/certq_clinical_slate_bg</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/certq_splash_icon</item>
         <item name="postSplashScreenTheme">@style/Theme.CertQ</item>
     </style>

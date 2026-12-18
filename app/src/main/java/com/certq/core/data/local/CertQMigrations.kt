@@ -118,4 +118,21 @@ object CertQMigrations {
             db.execSQL("ALTER TABLE `certificates` ADD COLUMN `doctorReviewConfirmed` INTEGER NOT NULL DEFAULT 0")
         }
     }
+
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `institutes` ADD COLUMN `streetAddressLine1` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `institutes` ADD COLUMN `streetAddressLine2` TEXT")
+            db.execSQL("ALTER TABLE `institutes` ADD COLUMN `city` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `institutes` ADD COLUMN `stateOrProvince` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `institutes` ADD COLUMN `postalCode` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `institutes` ADD COLUMN `country` TEXT NOT NULL DEFAULT ''")
+            // Preserve the legacy free-text `address` intact and safely mirror it into
+            // `streetAddressLine1` when empty without inventing city, state, postal code, or country.
+            db.execSQL(
+                "UPDATE `institutes` SET `streetAddressLine1` = TRIM(`address`) " +
+                    "WHERE `streetAddressLine1` = '' AND TRIM(`address`) != ''",
+            )
+        }
+    }
 }

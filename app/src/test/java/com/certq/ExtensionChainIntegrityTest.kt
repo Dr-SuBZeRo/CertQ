@@ -603,4 +603,91 @@ class ExtensionChainIntegrityTest {
         val resolved = resolveExtensionParentResult(ext1.id, mapOf(ext1.id to ext1, root.id to root))
         assertTrue(resolved is ExtensionParentResolutionResult.Resolved)
     }
+
+    @Test
+    fun resolverAndIssuanceShareExactParityOnEveryCorruptedMetadataField() = runBlocking {
+        val d0 = LocalDate.now().minusDays(20)
+        val rStart = d0.toString()
+        val rEnd = d0.plusDays(4).toString()
+        val root = issueLeave(patientId, rStart, rEnd)
+
+        val e1Start = d0.plusDays(5).toString()
+        val e1End = d0.plusDays(9).toString()
+        val d1 = draftRepo.createDraft(CertificateType.MEDICAL_LEAVE_EXTENSION, patientId, docId, instId, null).getOrThrow()
+        val validExt1 = MedicalLeaveExtensionPayload(
+            originalCertificateId = root.id,
+            originalCertificateReference = root.certificateNumber!!,
+            originalLeaveStartDate = rStart,
+            originalLeaveEndDate = rEnd,
+            originalRootCertificateId = root.id,
+            originalRootCertificateReference = root.certificateNumber!!,
+            parentLeaveStartDate = rStart,
+            parentLeaveEndDate = rEnd,
+            extensionExaminationDate = e1Start,
+            extendedLeaveStartDate = e1Start,
+            extendedLeaveEndDate = e1End,
+            extensionReason = "Rest",
+        )
+        draftRepo.saveDraftContent(d1, validExt1, true).getOrThrow()
+        val ext1 = issuanceRepo.issueDraft(d1, PdfPaperSize.A4, null, null, true).getOrThrow().entity
+
+        val e2Start = d0.plusDays(10).toString()
+        val e2End = d0.plusDays(14).toString()
+        val ext2Payload = MedicalLeaveExtensionPayload(
+            originalCertificateId = ext1.id,
+            originalCertificateReference = ext1.certificateNumber!!,
+            originalLeaveStartDate = rStart,
+            originalLeaveEndDate = rEnd,
+            originalRootCertificateId = root.id,
+            originalRootCertificateReference = root.certificateNumber!!,
+            parentLeaveStartDate = e1Start,
+            parentLeaveEndDate = e1End,
+            extensionExaminationDate = e2Start,
+            extendedLeaveStartDate = e2Start,
+            extendedLeaveEndDate = e2End,
+            extensionReason = "Continued rest",
+        )
+
+        val otherRoot = issueLeave(otherPatientId, rStart, rEnd)
+
+        val corruptedAncestors = listOf(
+            "parent ID mismatch" to ext1.copy(payloadJson = CertificatePayloadCodec.serialize(validExt1.copy(originalCertificateId = otherRoot.id))),
+            "parent ref mismatch" to ext1.copy(payloadJson = CertificatePayloadCodec.serialize(validExt1.copy(originalCertificateReference = "BAD-REF"))),
+            "parent start date mismatch" to ext1.copy(payloadJson = CertificatePayloadCodec.serialize(validExt1.copy(parentLeaveStartDate = d0.minusDays(1).toString()))),
+            "parent end date mismatch" to ext1.copy(payloadJson = CertificatePayloadCodec.serialize(validExt1.copy(parentLeaveEndDate = d0.plusDays(3).toString()))),
+            "root ID mismatch" to ext1.copy(payloadJson = CertificatePayloadCodec.serialize(validExt1.copy(originalRootCertificateId = otherRoot.id))),
+            "root ref mismatch" to ext1.copy(payloadJson = CertificatePayloadCodec.serialize(validExt1.copy(originalRootCertificateReference = "BAD-ROOT"))),
+            "root start date mismatch" to ext1.copy(payloadJson = CertificatePayloadCodec.serialize(validExt1.copy(originalLeaveStartDate = d0.minusDays(2).toString()))),
+            "root end date mismatch" to ext1.copy(payloadJson = CertificatePayloadCodec.serialize(validExt1.copy(originalLeaveEndDate = d0.plusDays(2).toString()))),
+            "blank root ref" to ext1.copy(payloadJson = CertificatePayloadCodec.serialize(validExt1.copy(originalRootCertificateReference = "  "))),
+            "invalid payload" to ext1.copy(payloadJson = "{corrupt"),
+            "non-issued parent" to ext1.copy(status = CertificateLifecycleStatus.VOIDED.name),
+            "circular self-ref" to ext1.copy(payloadJson = CertificatePayloadCodec.serialize(validExt1.copy(originalCertificateId = ext1.id))),
+        )
+
+        for ((label, badExt1) in corruptedAncestors) {
+            val map = mapOf(root.id to root, badExt1.id to badExt1, otherRoot.id to otherRoot)
+            val uiRes = resolveExtensionParentResult(badExt1.id, map)
+            assertTrue("Resolver must return Unresolved for $label", uiRes is ExtensionParentResolutionResult.Unresolved)
+            assertNull("resolveExtensionParentInfo must return null for $label", resolveExtensionParentInfo(badExt1.id, map))
+
+            db.certificateDao().update(badExt1)
+            val d2 = draftRepo.createDraft(CertificateType.MEDICAL_LEAVE_EXTENSION, patientId, docId, instId, null).getOrThrow()
+            draftRepo.saveDraftContent(d2, ext2Payload, true).getOrThrow()
+            val issueRes = issuanceRepo.issueDraft(d2, PdfPaperSize.A4, null, null, true)
+            assertTrue("Issuance must reject $label", issueRes.isFailure)
+        }
+
+        // Wrong-patient ancestor
+        val wrongPatientMap = mapOf(root.id to root.copy(patientId = otherPatientId), ext1.id to ext1)
+        assertTrue(resolveExtensionParentResult(ext1.id, wrongPatientMap) is ExtensionParentResolutionResult.Unresolved)
+
+        // Restore valid ext1 -> both resolver (Resolved) and issuance succeed
+        db.certificateDao().update(ext1)
+        val validMap = mapOf(root.id to root, ext1.id to ext1)
+        assertTrue(resolveExtensionParentResult(ext1.id, validMap) is ExtensionParentResolutionResult.Resolved)
+        val d2Valid = draftRepo.createDraft(CertificateType.MEDICAL_LEAVE_EXTENSION, patientId, docId, instId, null).getOrThrow()
+        draftRepo.saveDraftContent(d2Valid, ext2Payload, true).getOrThrow()
+        assertTrue(issuanceRepo.issueDraft(d2Valid, PdfPaperSize.A4, null, null, true).isSuccess)
+    }
 }

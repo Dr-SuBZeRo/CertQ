@@ -20,6 +20,8 @@ import com.certq.core.domain.model.CertificateType
 import com.certq.core.domain.model.CertificateWordingRenderer
 import com.certq.core.domain.model.DepartmentSnapshot
 import com.certq.core.domain.model.DoctorSnapshot
+import com.certq.core.domain.model.ExtensionChainVerificationResult
+import com.certq.core.domain.model.ExtensionChainVerifier
 import com.certq.core.domain.model.InstituteSnapshot
 import com.certq.core.domain.model.IssuanceConfigSnapshot
 import com.certq.core.domain.model.MedicalLeaveExtensionPayload
@@ -516,151 +518,29 @@ class CertificateIssuanceRepository @Inject constructor(
             return null
         }
 
-        require(parentId > 0L && parentId != draftId) {
-            "A certificate cannot reference itself as its original leave parent."
-        }
-
-        val intervals = mutableListOf<Pair<LocalDate, LocalDate>>()
-        intervals += extStart to extEnd
-
-        val visited = mutableSetOf(draftId)
-        var currentId: Long? = parentId
-        var hops = 0
-        var immediateParent: CertificateEntity? = null
-        var immediateParentDates: Pair<LocalDate, LocalDate>? = null
-        var rootEntity: CertificateEntity? = null
-        var rootDates: Pair<LocalDate, LocalDate>? = null
-        data class ExtensionAncestorStep(
-            val entity: CertificateEntity,
-            val payload: MedicalLeaveExtensionPayload,
-            val start: LocalDate,
-            val end: LocalDate,
+        val verification = ExtensionChainVerifier.verifyParentChain(
+            parentId = parentId,
+            expectedPatientId = patientId,
+            excludedDraftId = draftId,
+            maxDepth = MAX_EXTENSION_CHAIN_DEPTH,
+            loadById = { id -> certificateDao.getById(id) },
         )
-        val extensionAncestors = mutableListOf<ExtensionAncestorStep>()
-
-        while (currentId != null) {
-            hops++
-            require(hops <= MAX_EXTENSION_CHAIN_DEPTH) {
-                "Medical leave extension chain exceeds the maximum supported depth of $MAX_EXTENSION_CHAIN_DEPTH."
-            }
-            require(visited.add(currentId)) {
-                "Circular reference detected in medical leave extension chain."
-            }
-
-            val entity = certificateDao.getById(currentId)
-                ?: throw IllegalStateException("Referenced parent or ancestor certificate (#$currentId) was not found.")
-            require(entity.patientId == patientId) {
-                "Referenced parent or ancestor certificate belongs to a different patient."
-            }
-            require(entity.status == CertificateLifecycleStatus.ISSUED.name) {
-                "Only currently issued Medical Leave or Medical Leave Extension certificates can be extended."
-            }
-            val certNo = entity.certificateNumber?.trim()
-            require(!certNo.isNullOrEmpty()) {
-                "Referenced parent or ancestor certificate (#$currentId) has no allocated certificate number."
-            }
-            val entityType = parseCertificateType(entity.certificateType)
-                ?: throw IllegalStateException("Unknown certificate type on ancestor #$currentId.")
-            require(
-                entityType == CertificateType.MEDICAL_LEAVE ||
-                    entityType == CertificateType.MEDICAL_LEAVE_EXTENSION,
-            ) {
-                "Referenced parent or ancestor certificate (#$currentId) is not a Medical Leave or Medical Leave Extension."
-            }
-
-            val decoded = CertificatePayloadCodec.deserialize(entityType, entity.payloadJson).getOrElse {
-                throw IllegalStateException("Ancestor certificate (#$currentId) has an invalid or undecodable payload.")
-            }
-
-            when (decoded) {
-                is MedicalLeavePayload -> {
-                    val start = parseIsoDateOrThrow(decoded.restStartDate, "Ancestor #$currentId has an invalid leave start date.")
-                    val end = parseIsoDateOrThrow(decoded.restEndDate, "Ancestor #$currentId has an invalid leave end date.")
-                    require(!end.isBefore(start)) { "Ancestor #$currentId has an inverted leave date range." }
-                    intervals += start to end
-                    if (hops == 1) {
-                        immediateParent = entity
-                        immediateParentDates = start to end
-                    }
-                    rootEntity = entity
-                    rootDates = start to end
-                    currentId = null
-                }
-                is MedicalLeaveExtensionPayload -> {
-                    val start = parseIsoDateOrThrow(decoded.extendedLeaveStartDate, "Ancestor #$currentId has an invalid extended start date.")
-                    val end = parseIsoDateOrThrow(decoded.extendedLeaveEndDate, "Ancestor #$currentId has an invalid extended end date.")
-                    require(!end.isBefore(start)) { "Ancestor #$currentId has an inverted extended date range." }
-                    intervals += start to end
-                    if (hops == 1) {
-                        immediateParent = entity
-                        immediateParentDates = start to end
-                    }
-                    extensionAncestors += ExtensionAncestorStep(entity, decoded, start, end)
-                    val nextParentId = decoded.originalCertificateId
-                    require(nextParentId != null && nextParentId > 0L) {
-                        "Extension ancestor #$currentId does not trace back to an internal Medical Leave certificate."
-                    }
-                    currentId = nextParentId
-                }
-                else -> throw IllegalStateException("Unsupported ancestor payload type on #$currentId.")
-            }
+        val chain = when (verification) {
+            is ExtensionChainVerificationResult.Invalid -> throw IllegalStateException(verification.reason)
+            is ExtensionChainVerificationResult.Valid -> verification.chain
         }
 
-        val immParent = immediateParent
-            ?: throw IllegalStateException("Immediate parent certificate could not be verified.")
-        val (immStart, immEnd) = immediateParentDates
-            ?: throw IllegalStateException("Immediate parent leave dates could not be verified.")
-        val root = rootEntity
-            ?: throw IllegalStateException("Extension chain did not terminate at an issued Medical Leave certificate.")
-        val (rootStart, rootEnd) = rootDates
-            ?: throw IllegalStateException("Original Medical Leave dates could not be verified.")
+        val immParent = chain.immediateParent
+        val immStart = chain.immediateParentStart
+        val immEnd = chain.immediateParentEnd
+        val root = chain.root
+        val rootStart = chain.rootStart
+        val rootEnd = chain.rootEnd
         val rootCertNo = root.certificateNumber?.trim()
             ?: throw IllegalStateException("Root Medical Leave certificate has no certificate number.")
         val rootStartIso = rootStart.toString()
         val rootEndIso = rootEnd.toString()
-
-        // Verify every historical extension ancestor's own parent and root metadata
-        extensionAncestors.forEachIndexed { idx, step ->
-            val nextParentEntity: CertificateEntity
-            val nextStart: LocalDate
-            val nextEnd: LocalDate
-            if (idx + 1 < extensionAncestors.size) {
-                val nextStep = extensionAncestors[idx + 1]
-                nextParentEntity = nextStep.entity
-                nextStart = nextStep.start
-                nextEnd = nextStep.end
-            } else {
-                nextParentEntity = root
-                nextStart = rootStart
-                nextEnd = rootEnd
-            }
-            val ancId = step.entity.id
-            val ancPayload = step.payload
-            require(ancPayload.originalCertificateId == nextParentEntity.id) {
-                "Historical extension #$ancId parent ID mismatch."
-            }
-            require(ancPayload.originalCertificateReference.trim() == nextParentEntity.certificateNumber?.trim()) {
-                "Historical extension #$ancId parent certificate reference mismatch."
-            }
-            require(ancPayload.parentLeaveStartDate.trim() == nextStart.toString()) {
-                "Historical extension #$ancId immediate-parent start date mismatch."
-            }
-            require(ancPayload.parentLeaveEndDate.trim() == nextEnd.toString()) {
-                "Historical extension #$ancId immediate-parent end date mismatch."
-            }
-            require(ancPayload.originalRootCertificateId == root.id) {
-                "Historical extension #$ancId original root ID mismatch."
-            }
-            require(ancPayload.originalRootCertificateReference.trim() == rootCertNo) {
-                "Historical extension #$ancId original root certificate reference mismatch."
-            }
-            require(ancPayload.originalLeaveStartDate.trim() == rootStartIso) {
-                "Historical extension #$ancId original leave start date mismatch."
-            }
-            require(ancPayload.originalLeaveEndDate.trim() == rootEndIso) {
-                "Historical extension #$ancId original leave end date mismatch."
-            }
-        }
+        val intervals = chain.ancestorIntervals + (extStart to extEnd)
 
         // Verify submitted draft payload against authoritative database records (no null/blank exemptions)
         require(payload.originalCertificateReference.trim() == immParent.certificateNumber?.trim()) {
@@ -736,7 +616,7 @@ class CertificateIssuanceRepository @Inject constructor(
         }
 
     companion object {
-        const val MAX_EXTENSION_CHAIN_DEPTH = 10
+        const val MAX_EXTENSION_CHAIN_DEPTH = ExtensionChainVerifier.MAX_CHAIN_DEPTH
     }
 
     private fun snapshotAssetFile(sourcePath: String?, targetDir: File, prefix: String): String? {

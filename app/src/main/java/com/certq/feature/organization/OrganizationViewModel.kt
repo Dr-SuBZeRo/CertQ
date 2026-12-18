@@ -124,6 +124,7 @@ class OrganizationViewModel @Inject constructor(
         website: String,
         logoPath: String?,
         customHeaderPath: String?,
+        letterheadId: Int = 1,
     ) {
         val validation = SetupValidators.validateInstitute(
             name = name,
@@ -147,6 +148,7 @@ class OrganizationViewModel @Inject constructor(
                 website = website,
                 logoPath = logoPath,
                 customHeaderPath = customHeaderPath,
+                letterheadId = letterheadId,
             )
             val currentActive = prefsDataStore.state.first().activeInstituteId
             if (currentActive == null) {

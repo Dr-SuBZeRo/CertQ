@@ -150,6 +150,83 @@ class CertificateIssuanceRepository @Inject constructor(
         return CertificateNumberAllocator.previewNext(cfg)
     }
 
+    suspend fun previewDraftPdf(
+        draftId: Long,
+        paperSize: PdfPaperSize,
+        place: String?,
+        customWording: String? = null,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Result<File> = runCatching {
+        val draft = certificateDao.getById(draftId)
+            ?: throw IllegalStateException("Certificate draft not found.")
+        val type = parseCertificateType(draft.certificateType)
+            ?: throw IllegalStateException("Unknown certificate type.")
+        val payload = CertificatePayloadCodec.deserialize(type, draft.payloadJson)
+            .getOrThrow()
+        val patient = patientDao.getById(draft.patientId)
+            ?: throw IllegalStateException("Associated patient record not found.")
+        val institute = instituteDao.getById(draft.instituteId)
+            ?: throw IllegalStateException("Associated institute record not found.")
+        val doctor = doctorDao.getById(draft.doctorId)
+            ?: throw IllegalStateException("Associated doctor record not found.")
+        val department = draft.departmentId?.let { departmentDao.getById(it) }
+
+        val patientSnap = PatientSnapshot.fromEntity(patient)
+        val doctorSnap = DoctorSnapshot.fromEntity(doctor)
+        val instituteSnap = InstituteSnapshot.fromEntity(institute)
+        val departmentSnap = department?.let { DepartmentSnapshot.fromEntity(it) }
+
+        val cumulativeDays = if (payload is MedicalLeaveExtensionPayload) {
+            runCatching {
+                verifyAndComputeExtensionChain(draftId, patient.id, payload)
+            }.getOrNull()
+        } else {
+            null
+        }
+        val wordingResult = CertificateWordingRenderer.renderResult(
+            payload = payload,
+            patient = patientSnap,
+            institute = instituteSnap,
+            doctor = doctorSnap,
+            cumulativeLeaveDays = cumulativeDays,
+        )
+        val renderedWording = customWording?.trim()?.takeIf { it.isNotEmpty() }
+            ?: wordingResult.fullWording
+        val previewNo = getNumberingPreviewForInstitute(institute.id)
+        val existingCfg = numberingConfigDao.getForInstitute(institute.id)
+        val configSnap = IssuanceConfigSnapshot(
+            allocatedNumber = previewNo,
+            prefix = existingCfg?.prefix ?: "CERTQ",
+            includeYear = existingCfg?.includeYear ?: true,
+            resetAnnually = existingCfg?.resetAnnually ?: true,
+            paperSize = paperSize.id,
+            place = place?.trim()?.ifEmpty { null },
+            signatureAssetSnapshotPath = doctor.signatureAssetPath,
+            logoAssetSnapshotPath = institute.logoPath,
+            headerAssetSnapshotPath = institute.customHeaderPath,
+            addressee = wordingResult.addressee,
+            keyFacts = wordingResult.keyFacts,
+        )
+        val previewFile = File(context.cacheDir, "preview_pdfs/draft_${draftId}_preview.pdf")
+        pdfGenerator.generateToFile(
+            request = PdfGenerationRequest(
+                certificateNumber = previewNo,
+                certificateType = type,
+                issuedAtMillis = nowMillis,
+                paperSize = paperSize,
+                wordingText = renderedWording,
+                payload = payload,
+                patient = patientSnap,
+                doctor = doctorSnap,
+                institute = instituteSnap,
+                department = departmentSnap,
+                config = configSnap,
+                watermarkText = "DRAFT PREVIEW",
+            ),
+            outputFile = previewFile,
+        ).getOrThrow()
+    }
+
     suspend fun issueDraft(
         draftId: Long,
         paperSize: PdfPaperSize,

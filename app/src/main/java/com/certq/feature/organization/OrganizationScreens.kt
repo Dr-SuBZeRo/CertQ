@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +17,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import com.certq.core.domain.model.LetterheadDesign
+import com.certq.core.pdf.InstituteAssetKind
+import com.certq.core.pdf.InstituteMediaAssetManager
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -254,6 +266,8 @@ fun AddEditInstituteScreen(
     val context = LocalContext.current
     val errors by viewModel.instituteErrors.collectAsStateWithLifecycle()
     val ext = CertQTheme.colors
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
 
     var loaded by rememberSaveable { mutableStateOf(instituteId == null) }
     var name by rememberSaveable { mutableStateOf("") }
@@ -265,6 +279,7 @@ fun AddEditInstituteScreen(
     var website by rememberSaveable { mutableStateOf("") }
     var logoPath by rememberSaveable { mutableStateOf<String?>(null) }
     var customHeaderPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var letterheadId by rememberSaveable { mutableStateOf(LetterheadDesign.CLINICAL_BLUE.id) }
 
     LaunchedEffect(instituteId) {
         viewModel.resetInstituteErrors()
@@ -279,6 +294,7 @@ fun AddEditInstituteScreen(
                 website = existing.website ?: ""
                 logoPath = existing.logoPath
                 customHeaderPath = existing.customHeaderPath
+                letterheadId = LetterheadDesign.fromId(existing.letterheadId).id
             }
             loaded = true
         }
@@ -294,12 +310,24 @@ fun AddEditInstituteScreen(
 
     val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            logoPath = copyPickedAsset(context, uri, "logo_${System.currentTimeMillis()}.png")
+            InstituteMediaAssetManager.importFromUri(context, uri, InstituteAssetKind.LOGO)
+                .onSuccess { logoPath = it }
+                .onFailure { err ->
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(err.message ?: "Invalid logo image.")
+                    }
+                }
         }
     }
     val headerPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            customHeaderPath = copyPickedAsset(context, uri, "header_${System.currentTimeMillis()}.png")
+            InstituteMediaAssetManager.importFromUri(context, uri, InstituteAssetKind.CUSTOM_HEADER)
+                .onSuccess { customHeaderPath = it }
+                .onFailure { err ->
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(err.message ?: "Invalid custom header image.")
+                    }
+                }
         }
     }
 
@@ -319,6 +347,7 @@ fun AddEditInstituteScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -412,7 +441,33 @@ fun AddEditInstituteScreen(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                    Text("Optional Branding Assets", style = MaterialTheme.typography.titleMedium)
+                    Text("PDF Letterhead Design", style = MaterialTheme.typography.titleMedium)
+                    LetterheadDesign.entries.forEach { design ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { letterheadId = design.id }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = letterheadId == design.id,
+                                onClick = { letterheadId = design.id },
+                            )
+                            Column(modifier = Modifier.padding(start = CertQSpacing.small)) {
+                                Text(text = design.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    text = design.description,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ext.mutedText,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+                    Text("Optional Branding Assets (PNG/JPEG, max 5 MB)", style = MaterialTheme.typography.titleMedium)
                     AssetPickerRow(
                         label = "Institute Logo",
                         path = logoPath,
@@ -443,6 +498,7 @@ fun AddEditInstituteScreen(
                             website = website,
                             logoPath = logoPath,
                             customHeaderPath = customHeaderPath,
+                            letterheadId = letterheadId,
                         )
                     },
                 )
@@ -459,28 +515,49 @@ private fun AssetPickerRow(
     onClear: () -> Unit,
     mutedColor: androidx.compose.ui.graphics.Color,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = label, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = if (path != null) "Selected (${File(path).name})" else "Not selected",
-                style = MaterialTheme.typography.bodyMedium,
-                color = mutedColor,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-            if (path != null) {
-                CertQGhostButton(text = "Remove", onClick = onClear)
+    val thumbnail = remember(path) { InstituteMediaAssetManager.decodeThumbnail(path) }
+    Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (thumbnail != null) {
+                    Image(
+                        bitmap = thumbnail.asImageBitmap(),
+                        contentDescription = "$label preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(48.dp),
+                    )
+                }
+                Column {
+                    Text(text = label, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = when {
+                            path == null -> "Not selected"
+                            thumbnail != null -> "Selected (${File(path).name})"
+                            else -> "Asset unavailable (${File(path).name})"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = mutedColor,
+                    )
+                }
             }
-            CertQGhostButton(
-                text = if (path != null) "Change" else "Choose",
-                onClick = onPick,
-                leadingIcon = Icons.Rounded.Image,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+                if (path != null) {
+                    CertQGhostButton(text = "Remove", onClick = onClear)
+                }
+                CertQGhostButton(
+                    text = if (path != null) "Change" else "Choose",
+                    onClick = onPick,
+                    leadingIcon = Icons.Rounded.Image,
+                )
+            }
         }
     }
 }
@@ -599,6 +676,11 @@ fun InstituteDetailsScreen(
                 if (!inst.ceaNumber.isNullOrBlank()) {
                     Text(text = "CEA Reg: ${inst.ceaNumber}", style = MaterialTheme.typography.bodyMedium, color = ext.mutedText)
                 }
+                Text(
+                    text = "PDF Letterhead: ${LetterheadDesign.fromId(inst.letterheadId).displayName}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ext.mutedText,
+                )
             }
 
             if (!inst.isArchived && !isCurrentActive) {
@@ -955,15 +1037,4 @@ fun AddEditDepartmentScreen(
             }
         }
     }
-}
-
-private fun copyPickedAsset(context: Context, uri: Uri, filename: String): String? {
-    return runCatching {
-        val dir = File(context.filesDir, "institute_assets").apply { mkdirs() }
-        val target = File(dir, filename)
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
-        }
-        target.absolutePath
-    }.getOrNull()
 }

@@ -247,6 +247,27 @@ class CertificateDraftViewModel @Inject constructor(
     suspend fun getNumberingPreview(instituteId: Long): String =
         issuanceRepository.getNumberingPreviewForInstitute(instituteId)
 
+    fun previewDraftPdf(
+        draftId: Long,
+        paperSize: PdfPaperSize,
+        place: String?,
+        customWording: String?,
+        onReady: (java.io.File) -> Unit,
+    ) {
+        viewModelScope.launch {
+            issuanceRepository.previewDraftPdf(
+                draftId = draftId,
+                paperSize = paperSize,
+                place = place,
+                customWording = customWording,
+            ).onSuccess { file ->
+                onReady(file)
+            }.onFailure { err ->
+                _events.tryEmit(DraftUiEvent.Message(err.message ?: "Unable to generate PDF preview."))
+            }
+        }
+    }
+
     fun issueDraft(
         draftId: Long,
         paperSize: PdfPaperSize,

@@ -19,6 +19,7 @@ import com.certq.core.domain.model.DepartmentSnapshot
 import com.certq.core.domain.model.DoctorSnapshot
 import com.certq.core.domain.model.InstituteSnapshot
 import com.certq.core.domain.model.IssuanceConfigSnapshot
+import com.certq.core.domain.model.LetterheadDesign
 import com.certq.core.domain.model.PatientSnapshot
 import com.certq.core.domain.model.PdfPaperSize
 import com.certq.core.domain.model.SignatureMode
@@ -86,6 +87,7 @@ class CertificatePdfGenerator(
 
     private val midnightBlue = Color.parseColor("#123B67")
     private val clinicalBlue = Color.parseColor("#1769AA")
+    private val aquaAccent = Color.parseColor("#20A7CF")
     private val graphite = Color.parseColor("#1E293B")
     private val mutedGrey = Color.parseColor("#475569")
     private val borderGrey = Color.parseColor("#CBD5E1")
@@ -123,7 +125,7 @@ class CertificatePdfGenerator(
         val docTitlePaint = makeTextPaint(16.5f * scale, midnightBlue, bold = true)
         val certNoPaint = makeTextPaint(11.0f * scale, graphite, bold = true)
         val sectionHeadingPaint = makeTextPaint(11.5f * scale, midnightBlue, bold = true)
-        val bodyPaint = makeTextPaint(11.5f * scale, graphite, bold = false)
+        val bodyPaint = makeTextPaint(maxOf(10.5f, 11.5f * scale), graphite, bold = false)
         val supportingPaint = makeTextPaint(9.5f * scale, mutedGrey, bold = false)
         val supportingBoldPaint = makeTextPaint(10.0f * scale, graphite, bold = true)
         val footerPaint = makeTextPaint(8.5f * scale, mutedGrey, bold = false)
@@ -444,94 +446,258 @@ class CertificatePdfGenerator(
         headerRulePaint: Paint,
     ): Float {
         var y = yStart
+        val design = LetterheadDesign.fromId(request.institute.letterheadId)
         val customHeaderBitmap = decodeSafeBitmap(request.config.headerAssetSnapshotPath, contentWidth, 96)
         if (customHeaderBitmap != null) {
-            val aspect = customHeaderBitmap.width.toFloat() / customHeaderBitmap.height.coerceAtLeast(1).toFloat()
-            val targetH = minOf(84f, contentWidth / aspect)
+            val destRect = fitAspectRect(
+                srcW = customHeaderBitmap.width,
+                srcH = customHeaderBitmap.height,
+                boxLeft = marginX,
+                boxTop = y,
+                boxW = contentWidth.toFloat(),
+                boxH = 84f,
+            )
             if (drawContent) {
-                val destRect = Rect(
-                    marginX.toInt(),
-                    y.toInt(),
-                    (marginX + contentWidth).toInt(),
-                    (y + targetH).toInt(),
-                )
                 canvas.drawBitmap(customHeaderBitmap, null, destRect, null)
             }
+            val usedH = (destRect.bottom - y).coerceAtLeast(24f)
             customHeaderBitmap.recycle()
-            y += targetH + 8f
+            y += usedH + 8f
             if (drawContent) canvas.drawLine(marginX, y, width - marginX, y, headerRulePaint)
             return y + 12f
         }
 
-        val logoSize = 44f
+        val infoLines = buildInstituteInfoLines(request)
         val logoBitmap = decodeSafeBitmap(request.config.logoAssetSnapshotPath, 96, 96)
-        val logoOffset = 54f
-        if (logoBitmap != null) {
-            if (drawContent) {
-                val dest = fitAspectRect(
-                    srcW = logoBitmap.width,
-                    srcH = logoBitmap.height,
-                    boxLeft = marginX,
-                    boxTop = y,
-                    boxW = logoSize,
-                    boxH = logoSize,
-                )
-                canvas.drawBitmap(logoBitmap, null, dest, null)
+
+        return try {
+            when (design) {
+                LetterheadDesign.TRADITIONAL_MEDICAL -> {
+                    val logoSize = 42f
+                    if (logoBitmap != null) {
+                        if (drawContent) {
+                            val dest = fitAspectRect(
+                                srcW = logoBitmap.width,
+                                srcH = logoBitmap.height,
+                                boxLeft = marginX + (contentWidth - logoSize) / 2f,
+                                boxTop = y,
+                                boxW = logoSize,
+                                boxH = logoSize,
+                            )
+                            canvas.drawBitmap(logoBitmap, null, dest, null)
+                        }
+                        y += logoSize + 6f
+                    }
+                    val tradTitlePaint = makeTextPaint(instTitlePaint.textSize + 1.5f, midnightBlue, bold = true)
+                    val titleLayout = buildLayout(request.institute.name, tradTitlePaint, contentWidth, Layout.Alignment.ALIGN_CENTER)
+                    val infoLayout = buildLayout(infoLines, supportingPaint, contentWidth, Layout.Alignment.ALIGN_CENTER)
+                    if (drawContent) {
+                        canvas.save()
+                        canvas.translate(marginX, y)
+                        titleLayout.draw(canvas)
+                        canvas.translate(0f, titleLayout.height + 3f)
+                        infoLayout.draw(canvas)
+                        canvas.restore()
+                    }
+                    y += titleLayout.height + infoLayout.height + 10f
+                    if (drawContent) {
+                        val doubleRule = Paint(headerRulePaint).apply { color = midnightBlue; strokeWidth = 1.4f }
+                        val thinRule = Paint(headerRulePaint).apply { color = borderGrey; strokeWidth = 0.6f }
+                        canvas.drawLine(marginX, y, width - marginX, y, doubleRule)
+                        canvas.drawLine(marginX, y + 3f, width - marginX, y + 3f, thinRule)
+                    }
+                    y + 14f
+                }
+
+                LetterheadDesign.MINIMAL -> {
+                    val logoSize = 40f
+                    val hasLogo = logoBitmap != null
+                    val logoOffset = if (hasLogo) 50f else 0f
+                    if (logoBitmap != null && drawContent) {
+                        val dest = fitAspectRect(
+                            srcW = logoBitmap.width,
+                            srcH = logoBitmap.height,
+                            boxLeft = marginX,
+                            boxTop = y,
+                            boxW = logoSize,
+                            boxH = logoSize,
+                        )
+                        canvas.drawBitmap(logoBitmap, null, dest, null)
+                    }
+                    val textWidth = (contentWidth - logoOffset).toInt().coerceAtLeast(80)
+                    val minTitlePaint = makeTextPaint(instTitlePaint.textSize, graphite, bold = true)
+                    val instNameLayout = buildLayout(request.institute.name, minTitlePaint, textWidth)
+                    val infoLayout = buildLayout(infoLines, supportingPaint, textWidth)
+                    if (drawContent) {
+                        canvas.save()
+                        canvas.translate(marginX + logoOffset, y)
+                        instNameLayout.draw(canvas)
+                        canvas.translate(0f, instNameLayout.height + 2f)
+                        infoLayout.draw(canvas)
+                        canvas.restore()
+                    }
+                    val blockHeight = maxOf(if (hasLogo) logoSize else 0f, instNameLayout.height + infoLayout.height + 4f)
+                    y += blockHeight + 8f
+                    if (drawContent) {
+                        val subtleRule = Paint(headerRulePaint).apply { color = borderGrey; strokeWidth = 0.6f }
+                        canvas.drawLine(marginX, y, width - marginX, y, subtleRule)
+                    }
+                    y + 12f
+                }
+
+                LetterheadDesign.MODERN_MEDICAL -> {
+                    val barOffset = 10f
+                    val logoSize = 44f
+                    val hasLogo = logoBitmap != null
+                    val logoOffset = if (hasLogo) 54f else 0f
+                    if (logoBitmap != null && drawContent) {
+                        val dest = fitAspectRect(
+                            srcW = logoBitmap.width,
+                            srcH = logoBitmap.height,
+                            boxLeft = marginX + barOffset,
+                            boxTop = y,
+                            boxW = logoSize,
+                            boxH = logoSize,
+                        )
+                        canvas.drawBitmap(logoBitmap, null, dest, null)
+                    }
+                    val textWidth = (contentWidth - barOffset - logoOffset).toInt().coerceAtLeast(80)
+                    val modTitlePaint = makeTextPaint(instTitlePaint.textSize, clinicalBlue, bold = true)
+                    val instNameLayout = buildLayout(request.institute.name, modTitlePaint, textWidth)
+                    val infoLayout = buildLayout(infoLines, supportingPaint, textWidth)
+                    val blockHeight = maxOf(if (hasLogo) logoSize else 0f, instNameLayout.height + infoLayout.height + 4f)
+                    if (drawContent) {
+                        val accentBarPaint = Paint().apply { color = aquaAccent; isAntiAlias = true }
+                        canvas.drawRect(marginX, y, marginX + 3.5f, y + blockHeight, accentBarPaint)
+                        canvas.save()
+                        canvas.translate(marginX + barOffset + logoOffset, y)
+                        instNameLayout.draw(canvas)
+                        canvas.translate(0f, instNameLayout.height + 2f)
+                        infoLayout.draw(canvas)
+                        canvas.restore()
+                    }
+                    y += blockHeight + 8f
+                    if (drawContent) {
+                        val aquaRule = Paint(headerRulePaint).apply { color = aquaAccent; strokeWidth = 1.0f }
+                        canvas.drawLine(marginX, y, width - marginX, y, aquaRule)
+                    }
+                    y + 12f
+                }
+
+                LetterheadDesign.HOSPITAL_PROFESSIONAL -> {
+                    if (drawContent) {
+                        val topBarPaint = Paint().apply { color = midnightBlue; isAntiAlias = true }
+                        canvas.drawRect(marginX, y, width - marginX, y + 2.5f, topBarPaint)
+                    }
+                    y += 8f
+                    val logoSize = 46f
+                    val hasLogo = logoBitmap != null
+                    val logoOffset = if (hasLogo) 56f else 0f
+                    if (logoBitmap != null && drawContent) {
+                        val dest = fitAspectRect(
+                            srcW = logoBitmap.width,
+                            srcH = logoBitmap.height,
+                            boxLeft = marginX,
+                            boxTop = y,
+                            boxW = logoSize,
+                            boxH = logoSize,
+                        )
+                        canvas.drawBitmap(logoBitmap, null, dest, null)
+                    }
+                    val textWidth = (contentWidth - logoOffset).toInt().coerceAtLeast(80)
+                    val hospTitlePaint = makeTextPaint(instTitlePaint.textSize, midnightBlue, bold = true)
+                    val instNameLayout = buildLayout(request.institute.name.uppercase(Locale.ENGLISH), hospTitlePaint, textWidth)
+                    val infoLayout = buildLayout(infoLines, supportingPaint, textWidth)
+                    if (drawContent) {
+                        canvas.save()
+                        canvas.translate(marginX + logoOffset, y)
+                        instNameLayout.draw(canvas)
+                        canvas.translate(0f, instNameLayout.height + 2f)
+                        infoLayout.draw(canvas)
+                        canvas.restore()
+                    }
+                    val blockHeight = maxOf(if (hasLogo) logoSize else 0f, instNameLayout.height + infoLayout.height + 4f)
+                    y += blockHeight + 8f
+                    if (drawContent) {
+                        val primaryRule = Paint(headerRulePaint).apply { color = midnightBlue; strokeWidth = 1.4f }
+                        val secondaryRule = Paint(headerRulePaint).apply { color = borderGrey; strokeWidth = 0.6f }
+                        canvas.drawLine(marginX, y, width - marginX, y, primaryRule)
+                        canvas.drawLine(marginX, y + 2.5f, width - marginX, y + 2.5f, secondaryRule)
+                    }
+                    y + 12f
+                }
+
+                LetterheadDesign.CLINICAL_BLUE -> {
+                    val logoSize = 44f
+                    val logoOffset = 54f
+                    if (logoBitmap != null) {
+                        if (drawContent) {
+                            val dest = fitAspectRect(
+                                srcW = logoBitmap.width,
+                                srcH = logoBitmap.height,
+                                boxLeft = marginX,
+                                boxTop = y,
+                                boxW = logoSize,
+                                boxH = logoSize,
+                            )
+                            canvas.drawBitmap(logoBitmap, null, dest, null)
+                        }
+                    } else if (drawContent) {
+                        val initials = request.institute.name
+                            .split(Regex("\\s+"))
+                            .filter { it.isNotBlank() }
+                            .take(2)
+                            .joinToString("") { it.first().uppercaseChar().toString() }
+                            .ifEmpty { "CQ" }
+                        val monoBg = Paint().apply { color = midnightBlue; isAntiAlias = true }
+                        canvas.drawRect(marginX, y, marginX + logoSize, y + logoSize, monoBg)
+                        val monoTextPaint = makeTextPaint(16f, Color.WHITE, bold = true)
+                        val bounds = Rect()
+                        monoTextPaint.getTextBounds(initials, 0, initials.length, bounds)
+                        canvas.drawText(
+                            initials,
+                            marginX + logoSize / 2f - bounds.width() / 2f,
+                            y + logoSize / 2f + bounds.height() / 2f,
+                            monoTextPaint,
+                        )
+                    }
+                    val textWidth = (contentWidth - logoOffset).toInt().coerceAtLeast(80)
+                    val instNameLayout = buildLayout(request.institute.name, instTitlePaint, textWidth)
+                    val infoLayout = buildLayout(infoLines, supportingPaint, textWidth)
+                    if (drawContent) {
+                        canvas.save()
+                        canvas.translate(marginX + logoOffset, y)
+                        instNameLayout.draw(canvas)
+                        canvas.translate(0f, instNameLayout.height + 2f)
+                        infoLayout.draw(canvas)
+                        canvas.restore()
+                    }
+                    val blockHeight = maxOf(logoSize, instNameLayout.height + infoLayout.height + 4f)
+                    y += blockHeight + 8f
+                    if (drawContent) canvas.drawLine(marginX, y, width - marginX, y, headerRulePaint)
+                    y + 12f
+                }
             }
-            logoBitmap.recycle()
-        } else if (drawContent) {
-            val initials = request.institute.name
-                .split(Regex("\\s+"))
-                .filter { it.isNotBlank() }
-                .take(2)
-                .joinToString("") { it.first().uppercaseChar().toString() }
-                .ifEmpty { "CQ" }
-            val monoBg = Paint().apply { color = midnightBlue; isAntiAlias = true }
-            canvas.drawRect(marginX, y, marginX + logoSize, y + logoSize, monoBg)
-            val monoTextPaint = makeTextPaint(16f, Color.WHITE, bold = true)
-            val bounds = Rect()
-            monoTextPaint.getTextBounds(initials, 0, initials.length, bounds)
-            canvas.drawText(
-                initials,
-                marginX + logoSize / 2f - bounds.width() / 2f,
-                y + logoSize / 2f + bounds.height() / 2f,
-                monoTextPaint,
-            )
+        } finally {
+            logoBitmap?.recycle()
         }
-
-        val textWidth = (contentWidth - logoOffset).toInt().coerceAtLeast(80)
-        val instNameLayout = buildLayout(request.institute.name, instTitlePaint, textWidth)
-        val infoLines = buildList {
-            add(request.institute.address)
-            val contactLine = buildList {
-                add("Contact: ${request.institute.contactNumber}")
-                request.institute.email?.let { add("Email: $it") }
-                request.institute.website?.let { add(it) }
-            }.joinToString("  ·  ")
-            add(contactLine)
-            request.department?.let { add("Department: ${it.name}") }
-            val regExtras = listOfNotNull(
-                request.institute.hfrId?.let { "HFR ID: $it" },
-                request.institute.ceaNumber?.let { "CEA Reg: $it" },
-            )
-            if (regExtras.isNotEmpty()) add(regExtras.joinToString("  ·  "))
-        }.joinToString("\n")
-        val infoLayout = buildLayout(infoLines, supportingPaint, textWidth)
-
-        if (drawContent) {
-            canvas.save()
-            canvas.translate(marginX + logoOffset, y)
-            instNameLayout.draw(canvas)
-            canvas.translate(0f, instNameLayout.height + 2f)
-            infoLayout.draw(canvas)
-            canvas.restore()
-        }
-
-        val blockHeight = maxOf(logoSize, (instNameLayout.height + infoLayout.height + 4f))
-        y += blockHeight + 8f
-        if (drawContent) canvas.drawLine(marginX, y, width - marginX, y, headerRulePaint)
-        return y + 14f
     }
+
+    private fun buildInstituteInfoLines(request: PdfGenerationRequest): String = buildList {
+        add(request.institute.address)
+        val contactLine = buildList {
+            add("Contact: ${request.institute.contactNumber}")
+            request.institute.email?.takeIf { it.isNotBlank() }?.let { add("Email: $it") }
+            request.institute.website?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }.joinToString("  ·  ")
+        add(contactLine)
+        request.department?.let { add("Department: ${it.name}") }
+        val regExtras = listOfNotNull(
+            request.institute.hfrId?.takeIf { it.isNotBlank() }?.let { "HFR ID: $it" },
+            request.institute.ceaNumber?.takeIf { it.isNotBlank() }?.let { "CEA Reg: $it" },
+        )
+        if (regExtras.isNotEmpty()) add(regExtras.joinToString("  ·  "))
+    }.joinToString("\n")
 
     private fun drawSignatureAndSealBlock(
         canvas: Canvas,

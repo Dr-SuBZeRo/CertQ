@@ -11,6 +11,7 @@ import com.certq.core.data.local.entity.DoctorEntity
 import com.certq.core.data.local.entity.DoctorInstituteAssociationEntity
 import com.certq.core.data.local.entity.InstituteEntity
 import com.certq.core.data.preferences.OnboardingPreferencesDataStore
+import com.certq.core.domain.model.LetterheadDesign
 import com.certq.core.domain.validation.SetupValidators
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -152,10 +153,12 @@ class OrganizationRepository @Inject constructor(
         website: String?,
         logoPath: String?,
         customHeaderPath: String?,
+        letterheadId: Int = 1,
         setAsActiveIfNone: Boolean = true,
     ): Long {
         val existing = existingId?.let { instituteDao.getById(it) }
         val now = System.currentTimeMillis()
+        val resolvedLetterheadId = LetterheadDesign.fromId(letterheadId).id
         val entity = InstituteEntity(
             id = existing?.id ?: 0L,
             name = name.trim(),
@@ -167,7 +170,7 @@ class OrganizationRepository @Inject constructor(
             website = website?.trim()?.ifEmpty { null },
             logoPath = logoPath?.trim()?.ifEmpty { null },
             customHeaderPath = customHeaderPath?.trim()?.ifEmpty { null },
-            letterheadId = existing?.letterheadId ?: 1,
+            letterheadId = resolvedLetterheadId,
             isActive = existing?.isActive ?: true,
             isArchived = existing?.isArchived ?: false,
             createdAt = existing?.createdAt ?: now,

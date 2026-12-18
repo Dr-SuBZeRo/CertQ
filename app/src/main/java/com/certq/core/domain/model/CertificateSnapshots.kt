@@ -42,6 +42,24 @@ enum class PdfPaperSize(
     }
 }
 
+enum class LetterheadDesign(
+    val id: Int,
+    val displayName: String,
+    val description: String,
+) {
+    CLINICAL_BLUE(1, "Clinical Blue", "Clean medical identity with a restrained blue header."),
+    HOSPITAL_PROFESSIONAL(2, "Hospital Professional", "Formal institutional layout with structured alignment."),
+    MINIMAL(3, "Minimal", "White background, clean typography, and subtle divider."),
+    MODERN_MEDICAL(4, "Modern Medical", "Restrained contemporary blue and aqua treatment."),
+    TRADITIONAL_MEDICAL(5, "Traditional Medical", "Formal centered letterhead with prominent institute identity."),
+    ;
+
+    companion object {
+        fun fromId(id: Int?): LetterheadDesign =
+            entries.firstOrNull { it.id == id } ?: CLINICAL_BLUE
+    }
+}
+
 data class PatientSnapshot(
     val id: Long,
     val title: String,

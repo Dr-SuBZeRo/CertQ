@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MedicalInformation
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -66,6 +67,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,6 +102,7 @@ import com.certq.core.domain.model.resolveExtensionParentResult
 import com.certq.core.domain.model.suggestNextDayIso
 import com.certq.core.domain.validation.CertificateValidator
 import com.certq.core.domain.validation.ExtensionTimingStatus
+import com.certq.core.pdf.CertificatePrintAndShareHelper
 import com.certq.core.domain.model.CertificatePayload
 import com.certq.core.domain.model.CertificateType
 import com.certq.core.domain.model.CertificateWordingRenderer
@@ -2101,8 +2104,30 @@ fun CertificateDraftReviewScreen(
             }
 
             item {
+                val reviewContext = LocalContext.current
                 Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
                     if (data.draftStatus.isEditable) {
+                        CertQSecondaryButton(
+                            text = "Preview PDF",
+                            leadingIcon = Icons.Rounded.PictureAsPdf,
+                            onClick = {
+                                viewModel.previewDraftPdf(
+                                    draftId = draftId,
+                                    paperSize = selectedPaperSize,
+                                    place = placeText,
+                                    customWording = wordingText,
+                                ) { file ->
+                                    CertificatePrintAndShareHelper.openPdfPreview(reviewContext, file)
+                                        .onFailure { err ->
+                                            android.widget.Toast.makeText(
+                                                reviewContext,
+                                                err.message ?: "No PDF viewer app available.",
+                                                android.widget.Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                }
+                            },
+                        )
                         CertQPrimaryButton(
                             text = "Issue Certificate",
                             leadingIcon = Icons.Rounded.CheckCircle,

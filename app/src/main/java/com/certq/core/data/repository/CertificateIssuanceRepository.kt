@@ -530,6 +530,13 @@ class CertificateIssuanceRepository @Inject constructor(
         var immediateParentDates: Pair<LocalDate, LocalDate>? = null
         var rootEntity: CertificateEntity? = null
         var rootDates: Pair<LocalDate, LocalDate>? = null
+        data class ExtensionAncestorStep(
+            val entity: CertificateEntity,
+            val payload: MedicalLeaveExtensionPayload,
+            val start: LocalDate,
+            val end: LocalDate,
+        )
+        val extensionAncestors = mutableListOf<ExtensionAncestorStep>()
 
         while (currentId != null) {
             hops++
@@ -588,6 +595,7 @@ class CertificateIssuanceRepository @Inject constructor(
                         immediateParent = entity
                         immediateParentDates = start to end
                     }
+                    extensionAncestors += ExtensionAncestorStep(entity, decoded, start, end)
                     val nextParentId = decoded.originalCertificateId
                     require(nextParentId != null && nextParentId > 0L) {
                         "Extension ancestor #$currentId does not trace back to an internal Medical Leave certificate."
@@ -606,49 +614,94 @@ class CertificateIssuanceRepository @Inject constructor(
             ?: throw IllegalStateException("Extension chain did not terminate at an issued Medical Leave certificate.")
         val (rootStart, rootEnd) = rootDates
             ?: throw IllegalStateException("Original Medical Leave dates could not be verified.")
+        val rootCertNo = root.certificateNumber?.trim()
+            ?: throw IllegalStateException("Root Medical Leave certificate has no certificate number.")
+        val rootStartIso = rootStart.toString()
+        val rootEndIso = rootEnd.toString()
 
-        // Verify submitted draft payload against authoritative database records
+        // Verify every historical extension ancestor's own parent and root metadata
+        extensionAncestors.forEachIndexed { idx, step ->
+            val nextParentEntity: CertificateEntity
+            val nextStart: LocalDate
+            val nextEnd: LocalDate
+            if (idx + 1 < extensionAncestors.size) {
+                val nextStep = extensionAncestors[idx + 1]
+                nextParentEntity = nextStep.entity
+                nextStart = nextStep.start
+                nextEnd = nextStep.end
+            } else {
+                nextParentEntity = root
+                nextStart = rootStart
+                nextEnd = rootEnd
+            }
+            val ancId = step.entity.id
+            val ancPayload = step.payload
+            require(ancPayload.originalCertificateId == nextParentEntity.id) {
+                "Historical extension #$ancId parent ID mismatch."
+            }
+            require(ancPayload.originalCertificateReference.trim() == nextParentEntity.certificateNumber?.trim()) {
+                "Historical extension #$ancId parent certificate reference mismatch."
+            }
+            require(ancPayload.parentLeaveStartDate.trim() == nextStart.toString()) {
+                "Historical extension #$ancId immediate-parent start date mismatch."
+            }
+            require(ancPayload.parentLeaveEndDate.trim() == nextEnd.toString()) {
+                "Historical extension #$ancId immediate-parent end date mismatch."
+            }
+            require(ancPayload.originalRootCertificateId == root.id) {
+                "Historical extension #$ancId original root ID mismatch."
+            }
+            require(ancPayload.originalRootCertificateReference.trim() == rootCertNo) {
+                "Historical extension #$ancId original root certificate reference mismatch."
+            }
+            require(ancPayload.originalLeaveStartDate.trim() == rootStartIso) {
+                "Historical extension #$ancId original leave start date mismatch."
+            }
+            require(ancPayload.originalLeaveEndDate.trim() == rootEndIso) {
+                "Historical extension #$ancId original leave end date mismatch."
+            }
+        }
+
+        // Verify submitted draft payload against authoritative database records (no null/blank exemptions)
         require(payload.originalCertificateReference.trim() == immParent.certificateNumber?.trim()) {
             "Submitted parent certificate reference does not match the selected parent's certificate number."
         }
         val immStartIso = immStart.toString()
         val immEndIso = immEnd.toString()
-        if (payload.parentLeaveStartDate.trim().isNotEmpty()) {
-            require(payload.parentLeaveStartDate.trim() == immStartIso) {
-                "Submitted immediate parent start date does not match the parent certificate record."
-            }
+        require(payload.parentLeaveStartDate.trim() == immStartIso) {
+            "Submitted immediate parent start date does not match the parent certificate record."
         }
-        if (payload.parentLeaveEndDate.trim().isNotEmpty()) {
-            require(payload.parentLeaveEndDate.trim() == immEndIso) {
-                "Submitted immediate parent end date does not match the parent certificate record."
-            }
+        require(payload.parentLeaveEndDate.trim() == immEndIso) {
+            "Submitted immediate parent end date does not match the parent certificate record."
         }
         require(payload.effectiveParentLeaveEndDate() == immEndIso) {
             "Effective parent leave end date does not match the authoritative parent certificate."
         }
-        require(payload.originalLeaveStartDate.trim() == rootStart.toString()) {
+        require(payload.originalRootCertificateId == root.id) {
+            "Submitted original root certificate ID does not match the verified root Medical Leave certificate."
+        }
+        require(payload.originalRootCertificateReference.trim() == rootCertNo) {
+            "Submitted original root certificate reference does not match the verified root Medical Leave certificate."
+        }
+        require(payload.originalLeaveStartDate.trim() == rootStartIso) {
             "Submitted original leave start date does not match the root Medical Leave certificate."
         }
-        require(payload.originalLeaveEndDate.trim() == rootEnd.toString()) {
+        require(payload.originalLeaveEndDate.trim() == rootEndIso) {
             "Submitted original leave end date does not match the root Medical Leave certificate."
         }
-        if (payload.originalRootCertificateId != null) {
-            require(payload.originalRootCertificateId == root.id) {
-                "Submitted original root certificate ID does not match the verified root Medical Leave certificate."
-            }
-        }
-        if (payload.originalRootCertificateReference.trim().isNotEmpty()) {
-            require(payload.originalRootCertificateReference.trim() == root.certificateNumber?.trim()) {
-                "Submitted original root certificate reference does not match the verified root Medical Leave certificate."
-            }
-        }
 
-        // Re-check gap/overlap acknowledgement against authoritative immediate parent end date
+        // Re-check gap/overlap acknowledgement against authoritative immediate parent & root records
         val timing = com.certq.core.domain.validation.CertificateValidator.analyzeExtensionTiming(immEndIso, extStart.toString())
         if (timing == com.certq.core.domain.validation.ExtensionTimingStatus.GAP ||
             timing == com.certq.core.domain.validation.ExtensionTimingStatus.OVERLAP
         ) {
-            require(payload.isGapOrOverlapAcknowledgedForCurrentDates()) {
+            require(
+                payload.isGapOrOverlapAcknowledgedForCurrentDates() &&
+                    payload.acknowledgedParentCertificateId == immParent.id &&
+                    payload.acknowledgedParentReference == immParent.certificateNumber?.trim() &&
+                    payload.acknowledgedRootCertificateId == root.id &&
+                    payload.acknowledgedRootReference == rootCertNo,
+            ) {
                 "Doctor acknowledgement of the leave gap or overlap with parent ${immParent.certificateNumber} is required."
             }
         }

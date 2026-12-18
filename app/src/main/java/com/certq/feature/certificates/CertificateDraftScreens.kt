@@ -93,9 +93,10 @@ import com.certq.core.domain.model.MedicalLeaveBasis
 import com.certq.core.domain.model.NumberToWordsFormatter
 import com.certq.core.domain.model.PronounChoice
 import com.certq.core.domain.model.SchoolMedicalPurpose
+import com.certq.core.domain.model.ExtensionParentResolutionResult
 import com.certq.core.domain.model.TravelDecision
 import com.certq.core.domain.model.parseCertificateType
-import com.certq.core.domain.model.resolveExtensionParentInfo
+import com.certq.core.domain.model.resolveExtensionParentResult
 import com.certq.core.domain.model.suggestNextDayIso
 import com.certq.core.domain.validation.CertificateValidator
 import com.certq.core.domain.validation.ExtensionTimingStatus
@@ -828,6 +829,7 @@ private fun LeaveExtensionFormFields(
     onChange: (MedicalLeaveExtensionPayload) -> Unit,
 ) {
     var certMenuExpanded by remember { mutableStateOf(false) }
+    var unresolvedParentError by remember { mutableStateOf<String?>(null) }
     val eligibleParents = remember(issuedCandidates) {
         issuedCandidates.filter { cert ->
             val t = parseCertificateType(cert.certificateType)
@@ -865,45 +867,57 @@ private fun LeaveExtensionFormFields(
                             text = { Text(cert.certificateNumber ?: "Certificate #${cert.id}") },
                             onClick = {
                                 val candidatesMap = eligibleParents.associateBy { it.id }
-                                val info = resolveExtensionParentInfo(cert.id, candidatesMap)
-                                val origStart = info?.rootStartDate ?: payload.originalLeaveStartDate
-                                val origEnd = info?.rootEndDate ?: payload.originalLeaveEndDate
-                                val parStart = info?.parentStartDate ?: payload.parentLeaveStartDate
-                                val parEnd = info?.parentEndDate ?: payload.parentLeaveEndDate
-                                val suggestedStart = info?.suggestedNextDayStart
-                                val parentChanged = payload.originalCertificateId != cert.id
-                                val nextStart = if (suggestedStart != null && (parentChanged || !payload.extensionStartEditedByDoctor || payload.extendedLeaveStartDate.isBlank())) {
-                                    suggestedStart
-                                } else {
-                                    payload.extendedLeaveStartDate
+                                when (val resolution = resolveExtensionParentResult(cert.id, candidatesMap)) {
+                                    is ExtensionParentResolutionResult.Resolved -> {
+                                        unresolvedParentError = null
+                                        val info = resolution.info
+                                        val suggestedStart = info.suggestedNextDayStart
+                                        val parentChanged = payload.originalCertificateId != cert.id
+                                        val nextStart = if (suggestedStart != null && (parentChanged || !payload.extensionStartEditedByDoctor || payload.extendedLeaveStartDate.isBlank())) {
+                                            suggestedStart
+                                        } else {
+                                            payload.extendedLeaveStartDate
+                                        }
+                                        onChange(
+                                            payload.copy(
+                                                originalCertificateId = info.parentId,
+                                                originalCertificateReference = info.parentCertificateNumber,
+                                                originalRootCertificateId = info.rootCertificateId,
+                                                originalRootCertificateReference = info.rootCertificateNumber,
+                                                originalLeaveStartDate = info.rootStartDate,
+                                                originalLeaveEndDate = info.rootEndDate,
+                                                parentLeaveStartDate = info.parentStartDate,
+                                                parentLeaveEndDate = info.parentEndDate,
+                                                extendedLeaveStartDate = nextStart,
+                                                extensionStartEditedByDoctor = if (parentChanged) false else payload.extensionStartEditedByDoctor,
+                                                gapOrOverlapAcknowledged = false,
+                                                acknowledgedParentCertificateId = null,
+                                                acknowledgedParentReference = "",
+                                                acknowledgedRootCertificateId = null,
+                                                acknowledgedRootReference = "",
+                                                acknowledgedParentLeaveEndDate = "",
+                                                acknowledgedExtendedStartDate = "",
+                                                acknowledgedExtendedEndDate = "",
+                                            ),
+                                        )
+                                    }
+                                    is ExtensionParentResolutionResult.Unresolved -> {
+                                        unresolvedParentError = resolution.reason
+                                    }
                                 }
-                                onChange(
-                                    payload.copy(
-                                        originalCertificateId = cert.id,
-                                        originalCertificateReference = info?.parentCertificateNumber ?: cert.certificateNumber ?: "Certificate #${cert.id}",
-                                        originalRootCertificateId = info?.rootCertificateId,
-                                        originalRootCertificateReference = info?.rootCertificateNumber.orEmpty(),
-                                        originalLeaveStartDate = origStart,
-                                        originalLeaveEndDate = origEnd,
-                                        parentLeaveStartDate = parStart,
-                                        parentLeaveEndDate = parEnd,
-                                        extendedLeaveStartDate = nextStart,
-                                        extensionStartEditedByDoctor = if (parentChanged) false else payload.extensionStartEditedByDoctor,
-                                        gapOrOverlapAcknowledged = false,
-                                        acknowledgedParentCertificateId = null,
-                                        acknowledgedParentReference = "",
-                                        acknowledgedRootCertificateId = null,
-                                        acknowledgedParentLeaveEndDate = "",
-                                        acknowledgedExtendedStartDate = "",
-                                        acknowledgedExtendedEndDate = "",
-                                    ),
-                                )
                                 certMenuExpanded = false
                             },
                         )
                     }
                 }
             }
+        }
+        unresolvedParentError?.let { errMsg ->
+            CertQInfoPanel(
+                title = "Parent Chain Unresolved",
+                body = errMsg,
+                tone = InfoPanelTone.WARNING,
+            )
         }
         if (isLinkedToIssued) {
             val panelBody = buildString {
@@ -1050,6 +1064,7 @@ private fun LeaveExtensionFormFields(
                                 acknowledgedParentCertificateId = if (nextAck) payload.originalCertificateId else null,
                                 acknowledgedParentReference = if (nextAck) payload.originalCertificateReference.trim() else "",
                                 acknowledgedRootCertificateId = if (nextAck) payload.originalRootCertificateId else null,
+                                acknowledgedRootReference = if (nextAck) payload.originalRootCertificateReference.trim() else "",
                                 acknowledgedParentLeaveEndDate = if (nextAck) effectiveParentEnd else "",
                                 acknowledgedExtendedStartDate = if (nextAck) payload.extendedLeaveStartDate.trim() else "",
                                 acknowledgedExtendedEndDate = if (nextAck) payload.extendedLeaveEndDate.trim() else "",
@@ -1068,6 +1083,7 @@ private fun LeaveExtensionFormFields(
                                 acknowledgedParentCertificateId = if (nextAck) payload.originalCertificateId else null,
                                 acknowledgedParentReference = if (nextAck) payload.originalCertificateReference.trim() else "",
                                 acknowledgedRootCertificateId = if (nextAck) payload.originalRootCertificateId else null,
+                                acknowledgedRootReference = if (nextAck) payload.originalRootCertificateReference.trim() else "",
                                 acknowledgedParentLeaveEndDate = if (nextAck) effectiveParentEnd else "",
                                 acknowledgedExtendedStartDate = if (nextAck) payload.extendedLeaveStartDate.trim() else "",
                                 acknowledgedExtendedEndDate = if (nextAck) payload.extendedLeaveEndDate.trim() else "",

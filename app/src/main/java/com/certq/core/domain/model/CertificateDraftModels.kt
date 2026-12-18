@@ -180,6 +180,7 @@ data class MedicalLeaveExtensionPayload(
     val acknowledgedParentCertificateId: Long? = null,
     val acknowledgedParentReference: String = "",
     val acknowledgedRootCertificateId: Long? = null,
+    val acknowledgedRootReference: String = "",
     val acknowledgedParentLeaveEndDate: String = "",
     val acknowledgedExtendedStartDate: String = "",
     val acknowledgedExtendedEndDate: String = "",
@@ -203,6 +204,7 @@ data class MedicalLeaveExtensionPayload(
             acknowledgedParentCertificateId == originalCertificateId &&
             acknowledgedParentReference == originalCertificateReference.trim() &&
             acknowledgedRootCertificateId == originalRootCertificateId &&
+            acknowledgedRootReference == originalRootCertificateReference.trim() &&
             acknowledgedParentLeaveEndDate == effectiveParentLeaveEndDate() &&
             acknowledgedExtendedStartDate == extendedLeaveStartDate.trim() &&
             acknowledgedExtendedEndDate == extendedLeaveEndDate.trim()
@@ -359,80 +361,146 @@ data class ResolvedExtensionParentInfo(
     val parentCertificateNumber: String,
     val parentStartDate: String,
     val parentEndDate: String,
-    val rootCertificateId: Long?,
+    val rootCertificateId: Long,
     val rootCertificateNumber: String,
     val rootStartDate: String,
     val rootEndDate: String,
     val suggestedNextDayStart: String?,
 )
 
+sealed interface ExtensionParentResolutionResult {
+    data class Resolved(val info: ResolvedExtensionParentInfo) : ExtensionParentResolutionResult
+    data class Unresolved(val reason: String) : ExtensionParentResolutionResult
+}
+
 fun resolveExtensionParentInfo(
     parentId: Long,
     candidatesById: Map<Long, com.certq.core.data.local.entity.CertificateEntity>,
     maxDepth: Int = 10,
-): ResolvedExtensionParentInfo? {
-    val parent = candidatesById[parentId] ?: return null
-    val parentType = parseCertificateType(parent.certificateType) ?: return null
-    val parentDates = extractLeaveDatesFromPayload(parentType, parent.payloadJson) ?: return null
-    val parentNo = parent.certificateNumber?.trim().orEmpty().ifBlank { "Certificate #${parent.id}" }
+): ResolvedExtensionParentInfo? =
+    (resolveExtensionParentResult(parentId, candidatesById, maxDepth) as? ExtensionParentResolutionResult.Resolved)?.info
+
+fun resolveExtensionParentResult(
+    parentId: Long,
+    candidatesById: Map<Long, com.certq.core.data.local.entity.CertificateEntity>,
+    maxDepth: Int = 10,
+): ExtensionParentResolutionResult {
+    val parent = candidatesById[parentId]
+        ?: return ExtensionParentResolutionResult.Unresolved("Selected parent certificate was not found.")
+    if (parent.status != CertificateLifecycleStatus.ISSUED.name) {
+        return ExtensionParentResolutionResult.Unresolved("Selected parent certificate is not currently issued.")
+    }
+    val parentNo = parent.certificateNumber?.trim().orEmpty()
+    if (parentNo.isEmpty()) {
+        return ExtensionParentResolutionResult.Unresolved("Selected parent certificate has no certificate number.")
+    }
+    val parentType = parseCertificateType(parent.certificateType)
+        ?: return ExtensionParentResolutionResult.Unresolved("Selected parent has an unknown certificate type.")
+    if (parentType != CertificateType.MEDICAL_LEAVE && parentType != CertificateType.MEDICAL_LEAVE_EXTENSION) {
+        return ExtensionParentResolutionResult.Unresolved("Selected parent is not a Medical Leave or Medical Leave Extension.")
+    }
+    val parentDates = extractLeaveDatesFromPayload(parentType, parent.payloadJson)
+        ?: return ExtensionParentResolutionResult.Unresolved("Selected parent payload could not be decoded.")
+    val pStart = runCatching { LocalDate.parse(parentDates.first.trim()) }.getOrNull()
+    val pEnd = runCatching { LocalDate.parse(parentDates.second.trim()) }.getOrNull()
+    if (pStart == null || pEnd == null || pEnd.isBefore(pStart)) {
+        return ExtensionParentResolutionResult.Unresolved("Selected parent has invalid leave dates.")
+    }
 
     if (parentType == CertificateType.MEDICAL_LEAVE) {
-        return ResolvedExtensionParentInfo(
-            parentId = parent.id,
-            parentCertificateNumber = parentNo,
-            parentStartDate = parentDates.first,
-            parentEndDate = parentDates.second,
-            rootCertificateId = parent.id,
-            rootCertificateNumber = parentNo,
-            rootStartDate = parentDates.first,
-            rootEndDate = parentDates.second,
-            suggestedNextDayStart = suggestNextDayIso(parentDates.second),
+        return ExtensionParentResolutionResult.Resolved(
+            ResolvedExtensionParentInfo(
+                parentId = parent.id,
+                parentCertificateNumber = parentNo,
+                parentStartDate = parentDates.first,
+                parentEndDate = parentDates.second,
+                rootCertificateId = parent.id,
+                rootCertificateNumber = parentNo,
+                rootStartDate = parentDates.first,
+                rootEndDate = parentDates.second,
+                suggestedNextDayStart = suggestNextDayIso(parentDates.second),
+            ),
         )
     }
 
-    if (parentType != CertificateType.MEDICAL_LEAVE_EXTENSION) return null
-
-    // Traverse ancestors to locate the true original Medical Leave root
-    val visited = mutableSetOf(parent.id)
-    var current = parent
+    val visited = mutableSetOf<Long>()
+    var currentId: Long? = parent.id
     var hops = 0
     var rootEntity: com.certq.core.data.local.entity.CertificateEntity? = null
     var rootDates: Pair<String, String>? = null
 
-    while (hops < maxDepth) {
+    while (currentId != null) {
         hops++
-        val cType = parseCertificateType(current.certificateType) ?: break
-        val cPayload = CertificatePayloadCodec.deserialize(cType, current.payloadJson).getOrNull() ?: break
-        if (cPayload is MedicalLeavePayload) {
-            rootEntity = current
-            rootDates = cPayload.restStartDate to cPayload.restEndDate
-            break
+        if (hops > maxDepth) {
+            return ExtensionParentResolutionResult.Unresolved("Extension chain exceeds the maximum depth of $maxDepth.")
         }
-        if (cPayload is MedicalLeaveExtensionPayload) {
-            val nextId = cPayload.originalCertificateId
-            if (nextId == null || nextId <= 0L || !visited.add(nextId)) break
-            current = candidatesById[nextId] ?: break
-        } else {
-            break
+        if (!visited.add(currentId)) {
+            return ExtensionParentResolutionResult.Unresolved("Circular reference detected in extension chain.")
+        }
+        val current = candidatesById[currentId]
+            ?: return ExtensionParentResolutionResult.Unresolved("Missing ancestor certificate (#$currentId) in extension chain.")
+        if (current.patientId != parent.patientId) {
+            return ExtensionParentResolutionResult.Unresolved("Ancestor certificate (#$currentId) belongs to a different patient.")
+        }
+        if (current.status != CertificateLifecycleStatus.ISSUED.name) {
+            return ExtensionParentResolutionResult.Unresolved("Ancestor certificate (#$currentId) is not currently issued.")
+        }
+        val certNo = current.certificateNumber?.trim().orEmpty()
+        if (certNo.isEmpty()) {
+            return ExtensionParentResolutionResult.Unresolved("Ancestor certificate (#$currentId) has no certificate number.")
+        }
+        val cType = parseCertificateType(current.certificateType)
+            ?: return ExtensionParentResolutionResult.Unresolved("Ancestor certificate (#$currentId) has an unknown type.")
+        val cPayload = CertificatePayloadCodec.deserialize(cType, current.payloadJson).getOrNull()
+            ?: return ExtensionParentResolutionResult.Unresolved("Ancestor certificate (#$currentId) has an undecodable payload.")
+        when (cPayload) {
+            is MedicalLeavePayload -> {
+                val s = runCatching { LocalDate.parse(cPayload.restStartDate.trim()) }.getOrNull()
+                val e = runCatching { LocalDate.parse(cPayload.restEndDate.trim()) }.getOrNull()
+                if (s == null || e == null || e.isBefore(s)) {
+                    return ExtensionParentResolutionResult.Unresolved("Root Medical Leave (#$currentId) has invalid dates.")
+                }
+                rootEntity = current
+                rootDates = cPayload.restStartDate to cPayload.restEndDate
+                currentId = null
+            }
+            is MedicalLeaveExtensionPayload -> {
+                val s = runCatching { LocalDate.parse(cPayload.extendedLeaveStartDate.trim()) }.getOrNull()
+                val e = runCatching { LocalDate.parse(cPayload.extendedLeaveEndDate.trim()) }.getOrNull()
+                if (s == null || e == null || e.isBefore(s)) {
+                    return ExtensionParentResolutionResult.Unresolved("Extension ancestor (#$currentId) has invalid dates.")
+                }
+                val nextId = cPayload.originalCertificateId
+                if (nextId == null || nextId <= 0L) {
+                    return ExtensionParentResolutionResult.Unresolved("Extension ancestor (#$currentId) does not trace to an internal Medical Leave root.")
+                }
+                currentId = nextId
+            }
+            else -> return ExtensionParentResolutionResult.Unresolved("Ancestor certificate (#$currentId) is not a Medical Leave or Extension.")
         }
     }
 
-    val fallbackParentExt = CertificatePayloadCodec.deserialize(parentType, parent.payloadJson).getOrNull() as? MedicalLeaveExtensionPayload
-    val resolvedRootStart = rootDates?.first ?: fallbackParentExt?.originalLeaveStartDate.orEmpty()
-    val resolvedRootEnd = rootDates?.second ?: fallbackParentExt?.originalLeaveEndDate.orEmpty()
-    val resolvedRootNo = rootEntity?.certificateNumber?.trim().orEmpty()
-        .ifBlank { fallbackParentExt?.originalRootCertificateReference.orEmpty() }
+    val verifiedRoot = rootEntity
+        ?: return ExtensionParentResolutionResult.Unresolved("Extension chain did not reach a genuine Medical Leave root.")
+    val verifiedRootDates = rootDates
+        ?: return ExtensionParentResolutionResult.Unresolved("Root Medical Leave dates could not be verified.")
+    val verifiedRootNo = verifiedRoot.certificateNumber?.trim().orEmpty()
+    if (verifiedRootNo.isEmpty()) {
+        return ExtensionParentResolutionResult.Unresolved("Root Medical Leave has no certificate number.")
+    }
 
-    return ResolvedExtensionParentInfo(
-        parentId = parent.id,
-        parentCertificateNumber = parentNo,
-        parentStartDate = parentDates.first,
-        parentEndDate = parentDates.second,
-        rootCertificateId = rootEntity?.id,
-        rootCertificateNumber = resolvedRootNo,
-        rootStartDate = resolvedRootStart,
-        rootEndDate = resolvedRootEnd,
-        suggestedNextDayStart = suggestNextDayIso(parentDates.second),
+    return ExtensionParentResolutionResult.Resolved(
+        ResolvedExtensionParentInfo(
+            parentId = parent.id,
+            parentCertificateNumber = parentNo,
+            parentStartDate = parentDates.first,
+            parentEndDate = parentDates.second,
+            rootCertificateId = verifiedRoot.id,
+            rootCertificateNumber = verifiedRootNo,
+            rootStartDate = verifiedRootDates.first,
+            rootEndDate = verifiedRootDates.second,
+            suggestedNextDayStart = suggestNextDayIso(parentDates.second),
+        ),
     )
 }
 
@@ -503,6 +571,7 @@ object CertificatePayloadCodec {
                 if (payload.acknowledgedRootCertificateId != null) {
                     obj.put("acknowledgedRootCertificateId", payload.acknowledgedRootCertificateId)
                 }
+                obj.put("acknowledgedRootReference", payload.acknowledgedRootReference)
                 obj.put("acknowledgedParentLeaveEndDate", payload.acknowledgedParentLeaveEndDate)
                 obj.put("acknowledgedExtendedStartDate", payload.acknowledgedExtendedStartDate)
                 obj.put("acknowledgedExtendedEndDate", payload.acknowledgedExtendedEndDate)
@@ -639,6 +708,7 @@ object CertificatePayloadCodec {
                 acknowledgedParentCertificateId = if (obj.has("acknowledgedParentCertificateId")) obj.optLong("acknowledgedParentCertificateId") else null,
                 acknowledgedParentReference = obj.optString("acknowledgedParentReference"),
                 acknowledgedRootCertificateId = if (obj.has("acknowledgedRootCertificateId")) obj.optLong("acknowledgedRootCertificateId") else null,
+                acknowledgedRootReference = obj.optString("acknowledgedRootReference"),
                 acknowledgedParentLeaveEndDate = obj.optString("acknowledgedParentLeaveEndDate"),
                 acknowledgedExtendedStartDate = obj.optString("acknowledgedExtendedStartDate"),
                 acknowledgedExtendedEndDate = obj.optString("acknowledgedExtendedEndDate"),

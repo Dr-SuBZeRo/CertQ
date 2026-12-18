@@ -220,7 +220,17 @@ object CertificateValidator {
         if (!hasIdRef && !hasTextRef) {
             errors["originalCertificateReference"] = "Select or enter the original certificate reference."
         }
-        if (!hasIdRef && p.originalRootCertificateId != null) {
+        if (hasIdRef) {
+            if (!hasTextRef) {
+                errors["originalCertificateReference"] = "Parent certificate number is required for an internal extension."
+            }
+            if (p.originalRootCertificateId == null || p.originalRootCertificateId <= 0L) {
+                errors["originalRootCertificateId"] = "Original root Medical Leave certificate ID is required."
+            }
+            if (p.originalRootCertificateReference.trim().isEmpty()) {
+                errors["originalRootCertificateReference"] = "Original root Medical Leave certificate number is required."
+            }
+        } else if (p.originalRootCertificateId != null) {
             errors["originalCertificateReference"] = "External certificate references cannot carry an internal CertQ root ID."
         }
         checkMaxLength(p.originalCertificateReference, "originalCertificateReference", MAX_SHORT_TEXT, errors)
@@ -229,11 +239,11 @@ object CertificateValidator {
         if (origStart != null && origEnd != null && origEnd.isBefore(origStart)) {
             errors["originalLeaveEndDate"] = "Original leave end date cannot precede start date."
         }
-        val parentStart = if (p.parentLeaveStartDate.trim().isNotEmpty()) {
-            parseDate(p.parentLeaveStartDate, "parentLeaveStartDate", "Use YYYY-MM-DD date format.", errors)
+        val parentStart = if (hasIdRef || p.parentLeaveStartDate.trim().isNotEmpty()) {
+            parseDate(p.parentLeaveStartDate, "parentLeaveStartDate", "Immediate parent leave start date is required.", errors)
         } else null
-        val parentEnd = if (p.parentLeaveEndDate.trim().isNotEmpty()) {
-            parseDate(p.parentLeaveEndDate, "parentLeaveEndDate", "Use YYYY-MM-DD date format.", errors)
+        val parentEnd = if (hasIdRef || p.parentLeaveEndDate.trim().isNotEmpty()) {
+            parseDate(p.parentLeaveEndDate, "parentLeaveEndDate", "Immediate parent leave end date is required.", errors)
         } else null
         if (parentStart != null && parentEnd != null && parentEnd.isBefore(parentStart)) {
             errors["parentLeaveEndDate"] = "Immediate parent leave end date cannot precede its start date."

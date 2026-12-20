@@ -34,6 +34,15 @@ class OnboardingViewModel @Inject constructor(
     private val _doctorErrors = MutableStateFlow(DoctorValidationResult())
     val doctorErrors: StateFlow<DoctorValidationResult> = _doctorErrors.asStateFlow()
 
+    private val _isSavingDoctor = MutableStateFlow(false)
+    val isSavingDoctor: StateFlow<Boolean> = _isSavingDoctor.asStateFlow()
+
+    private val _doctorSaveSucceeded = MutableStateFlow(false)
+    val doctorSaveSucceeded: StateFlow<Boolean> = _doctorSaveSucceeded.asStateFlow()
+
+    private val _doctorSaveError = MutableStateFlow<String?>(null)
+    val doctorSaveError: StateFlow<String?> = _doctorSaveError.asStateFlow()
+
     private val _instituteErrors = MutableStateFlow(InstituteValidationResult())
     val instituteErrors: StateFlow<InstituteValidationResult> = _instituteErrors.asStateFlow()
 
@@ -52,8 +61,43 @@ class OnboardingViewModel @Inject constructor(
     private val _reviewError = MutableStateFlow<String?>(null)
     val reviewError: StateFlow<String?> = _reviewError.asStateFlow()
 
+    private val _isSavingSignature = MutableStateFlow(false)
+    val isSavingSignature: StateFlow<Boolean> = _isSavingSignature.asStateFlow()
+
+    private val _signatureSaveSucceeded = MutableStateFlow(false)
+    val signatureSaveSucceeded: StateFlow<Boolean> = _signatureSaveSucceeded.asStateFlow()
+
+    private val _signatureSaveError = MutableStateFlow<String?>(null)
+    val signatureSaveError: StateFlow<String?> = _signatureSaveError.asStateFlow()
+
+    private val _isSavingNumbering = MutableStateFlow(false)
+    val isSavingNumbering: StateFlow<Boolean> = _isSavingNumbering.asStateFlow()
+
+    private val _numberingSaveSucceeded = MutableStateFlow(false)
+    val numberingSaveSucceeded: StateFlow<Boolean> = _numberingSaveSucceeded.asStateFlow()
+
+    private val _numberingSaveError = MutableStateFlow<String?>(null)
+    val numberingSaveError: StateFlow<String?> = _numberingSaveError.asStateFlow()
+
+    private val _isSavingSecurity = MutableStateFlow(false)
+    val isSavingSecurity: StateFlow<Boolean> = _isSavingSecurity.asStateFlow()
+
+    private val _securitySaveSucceeded = MutableStateFlow(false)
+    val securitySaveSucceeded: StateFlow<Boolean> = _securitySaveSucceeded.asStateFlow()
+
+    private val _securitySaveError = MutableStateFlow<String?>(null)
+    val securitySaveError: StateFlow<String?> = _securitySaveError.asStateFlow()
+
+    private val _isCompletingSetup = MutableStateFlow(false)
+    val isCompletingSetup: StateFlow<Boolean> = _isCompletingSetup.asStateFlow()
+
+    private val _setupCompleteSucceeded = MutableStateFlow(false)
+    val setupCompleteSucceeded: StateFlow<Boolean> = _setupCompleteSucceeded.asStateFlow()
+
     fun resetDoctorErrors() {
         _doctorErrors.value = DoctorValidationResult()
+        _doctorSaveError.value = null
+        _doctorSaveSucceeded.value = false
     }
 
     fun clearDoctorFieldError(
@@ -112,6 +156,22 @@ class OnboardingViewModel @Inject constructor(
 
     fun clearReviewError() {
         _reviewError.value = null
+        _setupCompleteSucceeded.value = false
+    }
+
+    fun resetSignatureState() {
+        _signatureSaveError.value = null
+        _signatureSaveSucceeded.value = false
+    }
+
+    fun resetNumberingState() {
+        _numberingSaveError.value = null
+        _numberingSaveSucceeded.value = false
+    }
+
+    fun resetSecurityState() {
+        _securitySaveError.value = null
+        _securitySaveSucceeded.value = false
     }
 
     fun setCurrentStep(step: OnboardingStep) {
@@ -300,8 +360,14 @@ class OnboardingViewModel @Inject constructor(
         hprId: String,
         contact: String,
         email: String,
+        instituteId: Long?,
+        departmentName: String,
         onSuccess: () -> Unit,
     ) {
+        if (_isSavingDoctor.value) return
+        _doctorSaveError.value = null
+        _doctorSaveSucceeded.value = false
+
         val validation = SetupValidators.validateDoctor(
             fullName = fullName,
             qualification = qualification,
@@ -326,22 +392,31 @@ class OnboardingViewModel @Inject constructor(
             return
         }
 
+        _isSavingDoctor.value = true
         viewModelScope.launch {
-            repository.saveDoctorDraft(
-                fullName = fullName.trim(),
-                qualification = qualification.trim(),
-                specialization = specialization.trim(),
+            repository.saveDoctorAndAssociateWithInstitute(
+                fullName = fullName,
+                qualification = qualification,
+                specialization = specialization,
                 medicalCouncilId = medicalCouncilId,
-                medicalCouncil = medicalCouncil.trim(),
-                registrationNumber = registrationNumber.trim(),
-                registrationDate = registrationDate.trim(),
-                hprId = hprId.trim(),
-                contact = contact.trim(),
-                email = email.trim(),
-                recordAudit = true,
-            )
-            repository.setCurrentStep(OnboardingStep.DOCTOR_ASSOCIATION)
-            onSuccess()
+                medicalCouncil = medicalCouncil,
+                registrationNumber = registrationNumber,
+                registrationDate = registrationDate,
+                hprId = hprId,
+                contact = contact,
+                email = email,
+                instituteId = instituteId,
+                departmentName = departmentName,
+            ).onSuccess {
+                repository.setCurrentStep(OnboardingStep.SIGNATURE_CONFIG)
+                _isSavingDoctor.value = false
+                _doctorSaveSucceeded.value = true
+                onSuccess()
+            }.onFailure { err ->
+                _isSavingDoctor.value = false
+                _doctorSaveSucceeded.value = false
+                _doctorSaveError.value = err.message ?: "Failed to save doctor profile and association. Please retry."
+            }
         }
     }
 
@@ -384,10 +459,23 @@ class OnboardingViewModel @Inject constructor(
     }
 
     fun saveSignatureAndContinue(mode: SignatureMode, onSuccess: () -> Unit) {
+        if (_isSavingSignature.value) return
+        _signatureSaveError.value = null
+        _signatureSaveSucceeded.value = false
+        _isSavingSignature.value = true
         viewModelScope.launch {
-            repository.saveSignatureStep(mode)
-            repository.setCurrentStep(OnboardingStep.NUMBERING_CONFIG)
-            onSuccess()
+            runCatching {
+                repository.saveSignatureStep(mode)
+                repository.setCurrentStep(OnboardingStep.NUMBERING_CONFIG)
+            }.onSuccess {
+                _isSavingSignature.value = false
+                _signatureSaveSucceeded.value = true
+                onSuccess()
+            }.onFailure {
+                _isSavingSignature.value = false
+                _signatureSaveSucceeded.value = false
+                _signatureSaveError.value = "Unable to save your signature preference. Please try again."
+            }
         }
     }
 
@@ -397,10 +485,28 @@ class OnboardingViewModel @Inject constructor(
         resetAnnually: Boolean,
         onSuccess: () -> Unit,
     ) {
+        if (_isSavingNumbering.value) return
+        val cleanPrefix = prefix.trim()
+        if (cleanPrefix.isEmpty()) {
+            _numberingSaveError.value = "Please enter a certificate numbering prefix before continuing."
+            return
+        }
+        _numberingSaveError.value = null
+        _numberingSaveSucceeded.value = false
+        _isSavingNumbering.value = true
         viewModelScope.launch {
-            repository.saveNumberingStep(prefix, includeYear, resetAnnually)
-            repository.setCurrentStep(OnboardingStep.SECURITY_PREFERENCES)
-            onSuccess()
+            runCatching {
+                repository.saveNumberingStep(cleanPrefix, includeYear, resetAnnually)
+                repository.setCurrentStep(OnboardingStep.SECURITY_PREFERENCES)
+            }.onSuccess {
+                _isSavingNumbering.value = false
+                _numberingSaveSucceeded.value = true
+                onSuccess()
+            }.onFailure {
+                _isSavingNumbering.value = false
+                _numberingSaveSucceeded.value = false
+                _numberingSaveError.value = "Unable to save certificate numbering preferences. Please try again."
+            }
         }
     }
 
@@ -410,25 +516,46 @@ class OnboardingViewModel @Inject constructor(
         backupAcknowledged: Boolean,
         onSuccess: () -> Unit,
     ) {
+        if (_isSavingSecurity.value) return
+        _securitySaveError.value = null
+        _securitySaveSucceeded.value = false
+        _isSavingSecurity.value = true
         viewModelScope.launch {
-            repository.saveSecurityPreferencesStep(
-                appLockPreferred = appLockPreferred,
-                biometricPreferred = biometricPreferred,
-                backupAcknowledged = backupAcknowledged,
-            )
-            repository.setCurrentStep(OnboardingStep.REVIEW)
-            onSuccess()
+            runCatching {
+                repository.saveSecurityPreferencesStep(
+                    appLockPreferred = appLockPreferred,
+                    biometricPreferred = biometricPreferred,
+                    backupAcknowledged = backupAcknowledged,
+                )
+                repository.setCurrentStep(OnboardingStep.REVIEW)
+            }.onSuccess {
+                _isSavingSecurity.value = false
+                _securitySaveSucceeded.value = true
+                onSuccess()
+            }.onFailure {
+                _isSavingSecurity.value = false
+                _securitySaveSucceeded.value = false
+                _securitySaveError.value = "Unable to save security and backup preferences. Please try again."
+            }
         }
     }
 
     fun finishSetup(onComplete: () -> Unit) {
+        if (_isCompletingSetup.value) return
+        _reviewError.value = null
+        _setupCompleteSucceeded.value = false
+        _isCompletingSetup.value = true
         viewModelScope.launch {
             repository.completeOnboarding()
                 .onSuccess {
+                    _isCompletingSetup.value = false
+                    _setupCompleteSucceeded.value = true
                     _reviewError.value = null
                     onComplete()
                 }
                 .onFailure { err ->
+                    _isCompletingSetup.value = false
+                    _setupCompleteSucceeded.value = false
                     _reviewError.value = err.message ?: "Complete all required setup steps before finishing."
                 }
         }

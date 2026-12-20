@@ -1,5 +1,7 @@
 package com.certq.core.data.repository
 
+import androidx.room.withTransaction
+import com.certq.core.data.local.CertQDatabase
 import com.certq.core.data.local.dao.AuditHistoryDao
 import com.certq.core.data.local.dao.DepartmentDao
 import com.certq.core.data.local.dao.DoctorDao
@@ -48,6 +50,7 @@ class SetupRepositoryImpl @Inject constructor(
     private val auditHistoryDao: AuditHistoryDao,
     private val organizationRepository: OrganizationRepository,
     private val doctorRepository: DoctorRepository,
+    private val db: CertQDatabase,
 ) {
     val setupState: Flow<SetupSummaryState> = combine(
         prefsDataStore.state,
@@ -290,6 +293,85 @@ class SetupRepositoryImpl @Inject constructor(
             prefsDataStore.setActiveInstituteId(instituteId)
             id
         }
+    }
+
+    /**
+     * Atomically persists doctor registration, resolves or creates the optional institute-scoped
+     * department, and creates the primary doctor-institute association in one coordinated operation.
+     */
+    suspend fun saveDoctorAndAssociateWithInstitute(
+        fullName: String,
+        qualification: String,
+        specialization: String,
+        medicalCouncilId: String?,
+        medicalCouncil: String,
+        registrationNumber: String,
+        registrationDate: String,
+        hprId: String,
+        contact: String,
+        email: String,
+        instituteId: Long?,
+        departmentName: String,
+    ): Result<Long> = runCatching {
+        val persistedInstituteId = instituteId ?: prefsDataStore.state.first().activeInstituteId
+            ?: throw IllegalStateException("Please complete Institute Registration before registering a doctor.")
+        val targetInstitute = instituteDao.getById(persistedInstituteId)
+            ?.takeIf { !it.isArchived }
+            ?: throw IllegalStateException("The selected institute is unavailable. Please return to Institute Setup.")
+
+        suspend fun executeSave(): Long {
+            val doctorId = saveDoctorDraft(
+                fullName = fullName.trim(),
+                qualification = qualification.trim(),
+                specialization = specialization.trim(),
+                medicalCouncilId = medicalCouncilId,
+                medicalCouncil = medicalCouncil.trim(),
+                registrationNumber = registrationNumber.trim(),
+                registrationDate = registrationDate.trim(),
+                hprId = hprId.trim(),
+                contact = contact.trim(),
+                email = email.trim(),
+                recordAudit = true,
+            )
+            require(doctorId > 0L) { "Unable to save doctor profile." }
+
+            val cleanDeptName = departmentName.trim().replace(Regex("\\s+"), " ")
+            val resolvedDepartmentId: Long? = if (cleanDeptName.isEmpty()) {
+                null
+            } else {
+                val normalized = SetupValidators.normalizeDepartmentName(cleanDeptName)
+                val existingDept = departmentDao.observeByInstitute(targetInstitute.id).first()
+                    .firstOrNull { !it.isArchived && it.normalizedName == normalized }
+                if (existingDept != null) {
+                    existingDept.id
+                } else {
+                    when (val outcome = organizationRepository.saveDepartment(targetInstitute.id, null, cleanDeptName)) {
+                        is SaveDepartmentOutcome.Saved -> outcome.departmentId
+                        SaveDepartmentOutcome.DuplicateName -> {
+                            departmentDao.observeByInstitute(targetInstitute.id).first()
+                                .firstOrNull { !it.isArchived && it.normalizedName == normalized }?.id
+                                ?: throw IllegalStateException("Unable to resolve duplicate department.")
+                        }
+                        is SaveDepartmentOutcome.InvalidInput -> {
+                            throw IllegalArgumentException(outcome.message)
+                        }
+                    }
+                }
+            }
+
+            doctorRepository.associateDoctorWithInstitute(
+                doctorId = doctorId,
+                instituteId = targetInstitute.id,
+                departmentId = resolvedDepartmentId,
+                isPrimary = true,
+            )
+            return doctorId
+        }
+
+        val savedDoctorId = db.withTransaction { executeSave() }
+        prefsDataStore.setActiveDoctorId(savedDoctorId)
+        prefsDataStore.setActiveInstituteId(targetInstitute.id)
+        savedDoctorId
     }
 
     suspend fun saveSignatureStep(mode: SignatureMode) {

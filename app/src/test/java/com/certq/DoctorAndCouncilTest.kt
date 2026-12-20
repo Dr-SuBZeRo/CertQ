@@ -282,6 +282,7 @@ class DoctorAndCouncilTest {
                 CertQMigrations.MIGRATION_3_4,
                 CertQMigrations.MIGRATION_4_5,
                 CertQMigrations.MIGRATION_5_6,
+                CertQMigrations.MIGRATION_6_7,
             )
             .allowMainThreadQueries()
             .build()

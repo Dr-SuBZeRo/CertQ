@@ -60,10 +60,9 @@ enum class SignatureMode(val label: String) {
 }
 
 enum class OnboardingStep(val order: Int, val route: String) {
-    WELCOME(0, "onboarding/welcome"),
-    INSTITUTE_PROFILE(1, "onboarding/institute"),
-    DOCTOR_PROFILE(2, "onboarding/doctor"),
-    DOCTOR_ASSOCIATION(3, "onboarding/association"),
+    WELCOME(1, "onboarding/welcome"),
+    INSTITUTE_PROFILE(2, "onboarding/institute"),
+    DOCTOR_PROFILE(3, "onboarding/doctor"),
     SIGNATURE_CONFIG(4, "onboarding/signature"),
     NUMBERING_CONFIG(5, "onboarding/numbering"),
     SECURITY_PREFERENCES(6, "onboarding/security"),
@@ -72,7 +71,9 @@ enum class OnboardingStep(val order: Int, val route: String) {
     ;
 
     companion object {
-        fun fromRoute(route: String?): OnboardingStep =
-            entries.firstOrNull { it.route == route } ?: WELCOME
+        fun fromRoute(route: String?): OnboardingStep = when (route) {
+            "onboarding/association" -> DOCTOR_PROFILE
+            else -> entries.firstOrNull { it.route == route } ?: WELCOME
+        }
     }
 }

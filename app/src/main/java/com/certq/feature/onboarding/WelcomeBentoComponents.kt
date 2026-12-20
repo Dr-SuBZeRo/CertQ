@@ -1,5 +1,6 @@
 package com.certq.feature.onboarding
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -18,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,10 +64,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -160,6 +161,36 @@ internal fun Modifier.bentoStaggeredEntrance(
         val s = 0.98f + 0.02f * p
         scaleX = s
         scaleY = s
+    }
+}
+
+/**
+ * Restrained container-level entrance (alpha 0->1, vertical translation 10dp->0dp, 250ms).
+ * Avoids scaling or layout constraint changes so inputs remain immediately usable.
+ */
+@Composable
+internal fun Modifier.clinicalCardEntrance(
+    visible: Boolean,
+    reducedMotion: Boolean,
+    offsetDp: Dp = 10.dp,
+    durationMs: Int = 250,
+): Modifier {
+    if (reducedMotion) return this
+    val density = LocalDensity.current
+    val startOffsetPx = with(density) { offsetDp.toPx() }
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+        label = "clinical_card_entrance_alpha",
+    )
+    val translationY by animateFloatAsState(
+        targetValue = if (visible) 0f else startOffsetPx,
+        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+        label = "clinical_card_entrance_y",
+    )
+    return this.graphicsLayer {
+        this.alpha = alpha
+        this.translationY = translationY
     }
 }
 
@@ -599,13 +630,15 @@ internal fun ClinicalPrimaryActionButton(
     isLoading: Boolean = false,
     loadingText: String = text,
     isSuccess: Boolean = false,
+    hasError: Boolean = false,
     animateSheen: Boolean = false,
     showAmbientGlow: Boolean = true,
     emphasizeReady: Boolean = true,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val interactive = enabled && !isLoading
     val scale by animateFloatAsState(
         targetValue = if (!reducedMotion && interactive && isPressed) 0.97f else 1f,
@@ -620,7 +653,7 @@ internal fun ClinicalPrimaryActionButton(
         label = "clinical_primary_cta_scale",
     )
 
-    val sheenProgress = if (animateSheen && interactive && !isSuccess && !reducedMotion) {
+    val sheenProgress = if (animateSheen && emphasizeReady && interactive && !isSuccess && !hasError && !reducedMotion) {
         val infiniteTransition = rememberInfiniteTransition(label = "clinical_cta_sheen")
         infiniteTransition.animateFloat(
             initialValue = -0.4f,
@@ -648,6 +681,13 @@ internal fun ClinicalPrimaryActionButton(
         ),
     )
 
+    val borderColor = if (isFocused && interactive) {
+        ClinicalSlateTokens.ClinicalCyan.copy(alpha = 0.75f)
+    } else {
+        ClinicalSlateTokens.ButtonSubtleBorder
+    }
+    val borderWidth = if (isFocused && interactive) 1.5.dp else 1.dp
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -657,24 +697,25 @@ internal fun ClinicalPrimaryActionButton(
                 scaleY = scale
             }
             .drawBehind {
-                if (showAmbientGlow && emphasizeReady && enabled && !reducedMotion) {
+                if (showAmbientGlow && emphasizeReady && interactive && !reducedMotion) {
+                    val glowRadius = minOf(size.width * 0.48f, size.height * 0.85f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                ClinicalSlateTokens.ClinicalCyan.copy(alpha = 0.14f),
+                                ClinicalSlateTokens.ClinicalCyan.copy(alpha = 0.16f),
                                 Color.Transparent,
                             ),
                             center = Offset(size.width * 0.5f, size.height * 0.5f),
-                            radius = size.width * 0.55f,
+                            radius = glowRadius,
                         ),
                         center = Offset(size.width * 0.5f, size.height * 0.5f),
-                        radius = size.width * 0.55f,
+                        radius = glowRadius,
                     )
                 }
             }
             .clip(shape)
             .background(buttonBrush)
-            .border(1.dp, ClinicalSlateTokens.ButtonSubtleBorder, shape)
+            .border(borderWidth, borderColor, shape)
             .drawBehind {
                 if (sheenProgress in 0f..1f) {
                     val x = size.width * sheenProgress
@@ -705,7 +746,7 @@ internal fun ClinicalPrimaryActionButton(
                 role = Role.Button,
                 onClick = {
                     if (!reducedMotion) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     }
                     onClick()
                 },
@@ -730,6 +771,7 @@ internal fun ClinicalPrimaryActionButton(
                         fontSize = 16.sp,
                         lineHeight = 20.sp,
                         fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.16.sp,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -746,6 +788,7 @@ internal fun ClinicalPrimaryActionButton(
                         fontSize = 16.sp,
                         lineHeight = 20.sp,
                         fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.16.sp,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -756,6 +799,7 @@ internal fun ClinicalPrimaryActionButton(
                         fontSize = 16.sp,
                         lineHeight = 20.sp,
                         fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.16.sp,
                         textAlign = TextAlign.Center,
                     )
                 }

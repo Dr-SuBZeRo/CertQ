@@ -72,6 +72,7 @@ class OnboardingPersistenceTest {
             auditHistoryDao = db.auditHistoryDao(),
             organizationRepository = orgRepo,
             doctorRepository = doctorRepo,
+            db = db,
         )
     }
 
@@ -81,14 +82,13 @@ class OnboardingPersistenceTest {
     }
 
     @Test
-    fun `onboarding step sequence is institute-first with explicit association`() {
+    fun `onboarding step sequence is seven-step with merged doctor and association`() {
         val ordered = OnboardingStep.entries.sortedBy { it.order }
         assertEquals(
             listOf(
                 OnboardingStep.WELCOME,
                 OnboardingStep.INSTITUTE_PROFILE,
                 OnboardingStep.DOCTOR_PROFILE,
-                OnboardingStep.DOCTOR_ASSOCIATION,
                 OnboardingStep.SIGNATURE_CONFIG,
                 OnboardingStep.NUMBERING_CONFIG,
                 OnboardingStep.SECURITY_PREFERENCES,
@@ -283,7 +283,7 @@ class OnboardingPersistenceTest {
             contact = "",
             recordAudit = true,
         )
-        repo.setCurrentStep(OnboardingStep.DOCTOR_ASSOCIATION)
+        repo.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
 
         // Recreate repository/preferences wrapper against the same DataStore & Room DB
         val recreatedRepo = SetupRepositoryImpl(
@@ -295,10 +295,11 @@ class OnboardingPersistenceTest {
             auditHistoryDao = db.auditHistoryDao(),
             organizationRepository = orgRepo,
             doctorRepository = doctorRepo,
+            db = db,
         )
         val state = recreatedRepo.setupState.first()
-        assertEquals(OnboardingStep.DOCTOR_ASSOCIATION, state.prefs.currentStep)
-        assertEquals(OnboardingStep.DOCTOR_ASSOCIATION.route, resolveResumeSetupRoute(state))
+        assertEquals(OnboardingStep.DOCTOR_PROFILE, state.prefs.currentStep)
+        assertEquals(OnboardingStep.DOCTOR_PROFILE.route, resolveResumeSetupRoute(state))
         assertEquals("Sunrise Clinic", state.primaryInstitute?.name)
         assertEquals("Dr. Meera", state.primaryDoctor?.fullName)
     }
@@ -355,7 +356,7 @@ class OnboardingPersistenceTest {
         val stateBeforeRecovery = repo.setupState.first()
         assertFalse(stateBeforeRecovery.hasActiveAssociation)
         assertFalse(stateBeforeRecovery.isReadyToIssue)
-        assertEquals(OnboardingStep.DOCTOR_ASSOCIATION.route, resolveResumeSetupRoute(stateBeforeRecovery))
+        assertEquals(OnboardingStep.DOCTOR_PROFILE.route, resolveResumeSetupRoute(stateBeforeRecovery))
 
         // Recover by associating without altering existing records or certificate snapshots
         assertTrue(repo.associateDoctorWithSelectedInstitute(null).isSuccess)
@@ -367,5 +368,103 @@ class OnboardingPersistenceTest {
         assertEquals(docId, stateAfter.primaryDoctor?.id)
         val preservedCert = db.certificateDao().observeAll().first().first { it.id == certId }
         assertEquals("CERTQ-2026-0001", preservedCert.certificateNumber)
+    }
+
+    @Test
+    fun `merged doctor and association save supports null department, department reuse, and missing institute failure`() = runBlocking {
+        // Fails cleanly when no institute is persisted
+        val failRes = repo.saveDoctorAndAssociateWithInstitute(
+            fullName = "Dr. No Inst",
+            qualification = "MBBS",
+            specialization = "",
+            medicalCouncilId = null,
+            medicalCouncil = "Delhi Medical Council",
+            registrationNumber = "DMC-001",
+            registrationDate = "",
+            hprId = "",
+            contact = "",
+            email = "",
+            instituteId = null,
+            departmentName = "General Medicine",
+        )
+        assertTrue(failRes.isFailure)
+        assertNull(db.doctorDao().getPrimaryDoctor())
+
+        // Save institute first
+        val instId = repo.saveInstituteDraft(
+            name = "Apex Clinic",
+            streetAddressLine1 = "10 MG Road",
+            city = "Bengaluru",
+            stateOrProvince = "Karnataka",
+            postalCode = "560001",
+            country = "India",
+            contact = "9876543210",
+            hfrId = "",
+            ceaNumber = "",
+            email = "",
+            website = "",
+            recordAudit = true,
+        )
+
+        // Blank department -> valid null-department association, zero department rows created
+        val res1 = repo.saveDoctorAndAssociateWithInstitute(
+            fullName = "Dr. Priya",
+            qualification = "MBBS, MD",
+            specialization = "General Medicine",
+            medicalCouncilId = "smc_karnataka",
+            medicalCouncil = "Karnataka Medical Council",
+            registrationNumber = "KMC-1001",
+            registrationDate = "2020-05-01",
+            hprId = "",
+            contact = "",
+            email = "",
+            instituteId = instId,
+            departmentName = "",
+        )
+        assertTrue(res1.isSuccess)
+        val state1 = repo.setupState.first()
+        assertTrue(state1.hasActiveAssociation)
+        assertNull(state1.associatedDepartment)
+        assertTrue(state1.selectedInstituteDepartments.isEmpty())
+
+        // Re-submit with department name -> creates department and reuses on normalized duplicate
+        val res2 = repo.saveDoctorAndAssociateWithInstitute(
+            fullName = "Dr. Priya",
+            qualification = "MBBS, MD",
+            specialization = "General Medicine",
+            medicalCouncilId = "smc_karnataka",
+            medicalCouncil = "Karnataka Medical Council",
+            registrationNumber = "KMC-1001",
+            registrationDate = "2020-05-01",
+            hprId = "",
+            contact = "",
+            email = "",
+            instituteId = instId,
+            departmentName = "  General   Medicine ",
+        )
+        assertTrue(res2.isSuccess)
+        val res3 = repo.saveDoctorAndAssociateWithInstitute(
+            fullName = "Dr. Priya",
+            qualification = "MBBS, MD",
+            specialization = "General Medicine",
+            medicalCouncilId = "smc_karnataka",
+            medicalCouncil = "Karnataka Medical Council",
+            registrationNumber = "KMC-1001",
+            registrationDate = "2020-05-01",
+            hprId = "",
+            contact = "",
+            email = "",
+            instituteId = instId,
+            departmentName = "general medicine",
+        )
+        assertTrue(res3.isSuccess)
+        val state3 = repo.setupState.first()
+        assertEquals(1, state3.selectedInstituteDepartments.size)
+        assertEquals("General Medicine", state3.associatedDepartment?.name)
+    }
+
+    @Test
+    fun `legacy onboarding route maps association to merged doctor step`() {
+        assertEquals(OnboardingStep.DOCTOR_PROFILE, OnboardingStep.fromRoute("onboarding/association"))
     }
 }

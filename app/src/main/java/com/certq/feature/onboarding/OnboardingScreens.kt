@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Restore
@@ -108,6 +109,8 @@ import com.certq.core.designsystem.theme.CertQSpacing
 import com.certq.core.designsystem.theme.CertQTheme
 import com.certq.core.designsystem.theme.rememberReducedMotionEnabled
 import com.certq.core.domain.model.CertificateNumberPreviewFormatter
+import com.certq.core.domain.model.DoctorCredentialCatalog
+import com.certq.core.domain.model.IndianMedicalCouncilDirectory
 import com.certq.core.domain.model.OfflineAddressCatalog
 import com.certq.core.domain.model.OnboardingStep
 import com.certq.core.domain.model.SignatureMode
@@ -299,69 +302,6 @@ fun WelcomeScreen(
                 }
             },
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun OnboardingScaffold(
-    stepIndex: Int,
-    totalSteps: Int = 7,
-    title: String,
-    subtitle: String,
-    onBack: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val reducedMotion = rememberReducedMotionEnabled()
-    Scaffold(
-        topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                )
-                Surface(
-                    color = ClinicalSlateTokens.BaseCanvas,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    ClinicalOnboardingStepProgress(
-                        currentStep = stepIndex,
-                        totalSteps = totalSteps,
-                        stepLabel = title,
-                        subtitle = subtitle,
-                        reducedMotion = reducedMotion,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
-                }
-            }
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .imePadding(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.large),
-                verticalArrangement = Arrangement.spacedBy(CertQSpacing.large),
-            ) {
-                content()
-            }
-        }
     }
 }
 
@@ -568,6 +508,7 @@ fun InstituteProfileSetupScreen(
 
     Scaffold(
         containerColor = ClinicalSlateTokens.BaseCanvas,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Column(
                 modifier = Modifier
@@ -615,11 +556,10 @@ fun InstituteProfileSetupScreen(
 
                 ClinicalOnboardingStepProgress(
                     currentStep = 1,
-                    totalSteps = 7,
-                    stepLabel = "Institute Setup",
-                    subtitle = "Create your clinic / hospital",
                     reducedMotion = reducedMotion,
-                    modifier = Modifier.bentoStaggeredEntrance(bentoVisible, 0L, reducedMotion),
+                    totalSteps = 6,
+                    stepLabel = "Institute Setup",
+                    subtitle = "Create or select your clinic / hospital.",
                 )
             }
         },
@@ -634,17 +574,14 @@ fun InstituteProfileSetupScreen(
                 onSaveClick = submitInstitute,
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .imePadding()
-                    .bentoStaggeredEntrance(bentoVisible, 180L, reducedMotion),
+                    .imePadding(),
             )
         },
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .imePadding(),
+                .padding(innerPadding),
         ) {
             Column(
                 modifier = Modifier
@@ -657,7 +594,12 @@ fun InstituteProfileSetupScreen(
                 ClinicalBentoSurface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .bentoStaggeredEntrance(bentoVisible, 60L, reducedMotion),
+                        .clinicalCardEntrance(
+                            visible = bentoVisible,
+                            reducedMotion = reducedMotion,
+                            offsetDp = 10.dp,
+                            durationMs = 250,
+                        ),
                     backgroundColor = ClinicalSlateTokens.ElevatedTile,
                     cornerRadius = 18.dp,
                 ) {
@@ -937,7 +879,12 @@ fun InstituteProfileSetupScreen(
                     websiteError = errors.websiteError,
                     shakeTrigger = shakeTrigger,
                     reducedMotion = reducedMotion,
-                    modifier = Modifier.bentoStaggeredEntrance(bentoVisible, 120L, reducedMotion),
+                    modifier = Modifier.clinicalCardEntrance(
+                        visible = bentoVisible,
+                        reducedMotion = reducedMotion,
+                        offsetDp = 10.dp,
+                        durationMs = 260,
+                    ),
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -949,8 +896,14 @@ fun InstituteProfileSetupScreen(
 @Composable
 fun DoctorProfileSetupScreen(
     doctor: DoctorEntity?,
-    instituteName: String?,
+    institute: InstituteEntity?,
+    existingDepartments: List<DepartmentEntity> = emptyList(),
+    associatedDepartment: DepartmentEntity? = null,
     errors: DoctorValidationResult,
+    isSaving: Boolean = false,
+    saveSucceeded: Boolean = false,
+    saveError: String? = null,
+    currentStep: Int = OnboardingStep.DOCTOR_PROFILE.order,
     onResetErrors: () -> Unit,
     onClearFieldError: (fullName: Boolean, qualification: Boolean, council: Boolean, regNo: Boolean, email: Boolean) -> Unit,
     onDraftPersist: (
@@ -977,8 +930,16 @@ fun DoctorProfileSetupScreen(
         hprId: String,
         contact: String,
         email: String,
+        instituteId: Long?,
+        departmentName: String,
     ) -> Unit,
 ) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    val animateContinuously = rememberWelcomeAnimationsActive(reducedMotion)
+    var bentoVisible by remember { mutableStateOf(reducedMotion) }
+    var optionalExpanded by rememberSaveable { mutableStateOf(false) }
+    var shakeTrigger by remember { mutableIntStateOf(0) }
+
     var fullName by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.fullName ?: "") }
     var qualification by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.qualification ?: "") }
     var specialization by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.specialization ?: "") }
@@ -989,7 +950,37 @@ fun DoctorProfileSetupScreen(
     var hprId by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.hprId ?: "") }
     var contact by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.contactNumber ?: "") }
     var email by rememberSaveable(doctor?.id) { mutableStateOf(doctor?.email ?: "") }
+    var assignDepartment by rememberSaveable(doctor?.id, associatedDepartment?.id) {
+        mutableStateOf(associatedDepartment != null)
+    }
+    var departmentName by rememberSaveable(doctor?.id, associatedDepartment?.id) {
+        mutableStateOf(associatedDepartment?.name ?: "")
+    }
     var showCouncilPicker by rememberSaveable { mutableStateOf(false) }
+
+    val view = LocalView.current
+    DisposableEffect(view, showCouncilPicker) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previousLightStatusBars = controller?.isAppearanceLightStatusBars
+        val previousLightNavBars = controller?.isAppearanceLightNavigationBars
+        if (controller != null && !showCouncilPicker) {
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            if (controller != null) {
+                if (previousLightStatusBars != null) controller.isAppearanceLightStatusBars = previousLightStatusBars
+                if (previousLightNavBars != null) controller.isAppearanceLightNavigationBars = previousLightNavBars
+            }
+        }
+    }
+
+    LaunchedEffect(reducedMotion) {
+        if (!reducedMotion) {
+            bentoVisible = true
+        }
+    }
 
     if (showCouncilPicker) {
         MedicalCouncilSelectorScreen(
@@ -1029,519 +1020,692 @@ fun DoctorProfileSetupScreen(
         onDispose { latestPersist() }
     }
 
-    OnboardingScaffold(
-        stepIndex = 2,
-        title = "Doctor Registration",
-        subtitle = if (!instituteName.isNullOrBlank()) {
-            "Register practitioner for $instituteName"
-        } else {
-            "Required practitioner details"
-        },
-        onBack = {
-            latestPersist()
-            onBack()
-        },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-            CertQFormTextField(
-                value = fullName,
-                onValueChange = {
-                    fullName = it
-                    if (it.isNotBlank()) onClearFieldError(true, false, false, false, false)
-                },
-                label = "Full Registered Name *",
-                errorMessage = errors.fullNameError,
-                imeAction = ImeAction.Next,
-            )
-            CertQFormTextField(
-                value = qualification,
-                onValueChange = {
-                    qualification = it
-                    if (it.isNotBlank()) onClearFieldError(false, true, false, false, false)
-                },
-                label = "Qualification * (e.g., MBBS, MD)",
-                errorMessage = errors.qualificationError,
-                imeAction = ImeAction.Next,
-            )
-            CertQFormTextField(
-                value = medicalCouncil,
-                onValueChange = {
-                    medicalCouncil = it
-                    medicalCouncilId = null
-                    if (it.isNotBlank()) onClearFieldError(false, false, true, false, false)
-                },
-                label = "Medical Council *",
-                errorMessage = errors.medicalCouncilError,
-                supportingHint = "Select from the offline NMC directory or enter a custom authority",
-                imeAction = ImeAction.Next,
-            )
-            CertQGhostButton(
-                text = "Browse Indian Medical Councils",
-                onClick = { showCouncilPicker = true },
-                leadingIcon = Icons.Rounded.Badge,
-            )
-            CertQFormTextField(
-                value = registrationNumber,
-                onValueChange = {
-                    registrationNumber = it
-                    if (it.isNotBlank()) onClearFieldError(false, false, false, true, false)
-                },
-                label = "Registration Number *",
-                errorMessage = errors.registrationNumberError,
-                imeAction = ImeAction.Next,
-            )
-        }
+    val focusManager = LocalFocusManager.current
+    val coroutineScope = rememberCoroutineScope()
+    val fullNameRequester = remember { BringIntoViewRequester() }
+    val qualificationRequester = remember { BringIntoViewRequester() }
+    val councilRequester = remember { BringIntoViewRequester() }
+    val regNoRequester = remember { BringIntoViewRequester() }
 
-        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-            Text(
-                text = "Optional Details",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            CertQFormTextField(
-                value = specialization,
-                onValueChange = { specialization = it },
-                label = "Specialization (Optional)",
-                imeAction = ImeAction.Next,
-            )
-            CertQFormTextField(
-                value = hprId,
-                onValueChange = { hprId = it },
-                label = "ABDM HPR ID (Optional)",
-                imeAction = ImeAction.Next,
-            )
-            CertQFormTextField(
-                value = registrationDate,
-                onValueChange = { registrationDate = it },
-                label = "Registration Date (Optional)",
-                imeAction = ImeAction.Next,
-            )
-            CertQFormTextField(
-                value = contact,
-                onValueChange = { contact = it },
-                label = "Contact Number (Optional)",
-                imeAction = ImeAction.Next,
-                keyboardType = KeyboardType.Phone,
-            )
-            CertQFormTextField(
-                value = email,
-                onValueChange = {
-                    email = it
-                    onClearFieldError(false, false, false, false, true)
-                },
-                label = "Email (Optional)",
-                errorMessage = errors.emailError,
-                imeAction = ImeAction.Done,
-                keyboardType = KeyboardType.Email,
-            )
-        }
+    val fullNameValid = fullName.trim().isNotEmpty()
+    val qualificationValid = qualification.trim().isNotEmpty()
+    val councilValid = medicalCouncil.trim().isNotEmpty()
+    val regNoValid = registrationNumber.trim().isNotEmpty()
+    val allRequiredValid = fullNameValid && qualificationValid && councilValid && regNoValid
 
-        CertQPrimaryButton(
-            text = "Save & Continue to Association",
-            onClick = {
-                onSaveAndContinue(
-                    fullName,
-                    qualification,
-                    specialization,
-                    medicalCouncilId,
-                    medicalCouncil,
-                    registrationNumber,
-                    registrationDate,
-                    hprId,
-                    contact,
-                    email,
-                )
-            },
+    val effectiveDepartmentName = if (assignDepartment) departmentName else ""
+    val existingDepartmentNames = remember(existingDepartments) {
+        existingDepartments.filter { !it.isArchived }.map { it.name }
+    }
+
+    val submitDoctor = {
+        focusManager.clearFocus()
+        val validation = SetupValidators.validateDoctor(
+            fullName = fullName,
+            qualification = qualification,
+            medicalCouncil = medicalCouncil,
+            registrationNumber = registrationNumber,
+            email = email,
         )
-    }
-}
-
-@Composable
-fun DoctorAssociationSetupScreen(
-    institute: InstituteEntity?,
-    doctor: DoctorEntity?,
-    departments: List<DepartmentEntity>,
-    currentDepartmentId: Long?,
-    associationError: String?,
-    onClearError: () -> Unit,
-    onCreateDepartment: (instituteId: Long, name: String, onCreated: (Long) -> Unit) -> Unit,
-    onBack: () -> Unit,
-    onAssociateAndContinue: (departmentId: Long?) -> Unit,
-) {
-    var selectedDepartmentId by rememberSaveable(institute?.id, currentDepartmentId) {
-        mutableStateOf(currentDepartmentId)
-    }
-    var newDepartmentName by rememberSaveable { mutableStateOf("") }
-    val ext = CertQTheme.colors
-
-    LaunchedEffect(Unit) {
-        onClearError()
-    }
-
-    OnboardingScaffold(
-        stepIndex = 3,
-        title = "Institute Association",
-        subtitle = "Link doctor to the selected institute",
-        onBack = onBack,
-    ) {
-        CertQCard {
-            Text(
-                text = "Association Context",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            ReviewRow("Selected Institute", institute?.name ?: "No institute selected")
-            ReviewRow("Registered Doctor", doctor?.fullName ?: "No doctor registered")
-        }
-
-        if (!associationError.isNullOrBlank()) {
-            CertQInfoPanel(
-                title = "Association Issue",
-                body = associationError,
-                tone = InfoPanelTone.WARNING,
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-            Text(
-                text = "Department Assignment (Optional)",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = "Solo practitioners and general clinics do not require a department. Departments listed below belong exclusively to ${institute?.name ?: "the selected institute"}.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = ext.mutedText,
-            )
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                border = BorderStroke(
-                    1.dp,
-                    if (selectedDepartmentId == null) MaterialTheme.colorScheme.primary else ext.subtleBorder,
-                ),
-                color = if (selectedDepartmentId == null) ext.selectedSurface else MaterialTheme.colorScheme.surface,
-                onClick = {
-                    selectedDepartmentId = null
-                    onClearError()
-                },
-            ) {
-                Row(
-                    modifier = Modifier.padding(CertQSpacing.cardPadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(
-                        selected = selectedDepartmentId == null,
-                        onClick = {
-                            selectedDepartmentId = null
-                            onClearError()
-                        },
-                    )
-                    Text(
-                        text = "No Department (General / Solo)",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (selectedDepartmentId == null) ext.onSelectedSurface else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(start = CertQSpacing.small),
-                    )
+        if (!validation.isValid) {
+            shakeTrigger++
+            if (validation.emailError != null) {
+                optionalExpanded = true
+            }
+            coroutineScope.launch {
+                delay(50)
+                when {
+                    validation.fullNameError != null -> fullNameRequester.bringIntoView()
+                    validation.qualificationError != null -> qualificationRequester.bringIntoView()
+                    validation.medicalCouncilError != null -> councilRequester.bringIntoView()
+                    validation.registrationNumberError != null -> regNoRequester.bringIntoView()
                 }
             }
+        }
+        onSaveAndContinue(
+            fullName,
+            qualification,
+            specialization,
+            medicalCouncilId,
+            medicalCouncil,
+            registrationNumber,
+            registrationDate,
+            hprId,
+            contact,
+            email,
+            institute?.id,
+            effectiveDepartmentName,
+        )
+    }
 
-            departments.forEach { dept ->
-                val isSelected = selectedDepartmentId == dept.id
-                Surface(
+    val resolvedStep = 2
+    val contextSubtitle = "Register your professional credentials and institute association."
+
+    Scaffold(
+        containerColor = ClinicalSlateTokens.BaseCanvas,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ClinicalSlateTokens.BaseCanvas)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else ext.subtleBorder),
-                    color = if (isSelected) ext.selectedSurface else MaterialTheme.colorScheme.surface,
-                    onClick = {
-                        selectedDepartmentId = dept.id
-                        onClearError()
-                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(CertQSpacing.cardPadding),
-                        verticalAlignment = Alignment.CenterVertically,
+                    IconButton(
+                        onClick = {
+                            latestPersist()
+                            onBack()
+                        },
+                        modifier = Modifier.size(48.dp),
                     ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = {
-                                selectedDepartmentId = dept.id
-                                onClearError()
-                            },
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = ClinicalSlateTokens.PrimaryText,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Doctor Profile",
+                            color = ClinicalSlateTokens.PrimaryText,
+                            fontSize = 20.sp,
+                            lineHeight = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() },
                         )
                         Text(
-                            text = dept.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (isSelected) ext.onSelectedSurface else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(start = CertQSpacing.small),
+                            text = "Enter practitioner credentials for doctor registration.",
+                            color = ClinicalSlateTokens.SecondaryText,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
                         )
                     }
                 }
-            }
-        }
 
-        if (institute != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                Text(
-                    text = "Add Department to ${institute.name} (Optional)",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                ClinicalOnboardingStepProgress(
+                    currentStep = resolvedStep,
+                    reducedMotion = reducedMotion,
+                    totalSteps = 6,
+                    stepLabel = "Doctor Registration",
+                    subtitle = contextSubtitle,
                 )
-                CertQFormTextField(
-                    value = newDepartmentName,
-                    onValueChange = {
-                        newDepartmentName = it
-                        onClearError()
+            }
+        },
+        bottomBar = {
+            ClinicalSaveActionDock(
+                buttonText = "Save & Continue to Signature",
+                loadingText = "Saving Doctor & Association...",
+                allRequiredValid = allRequiredValid,
+                isSaving = isSaving,
+                saveSucceeded = saveSucceeded,
+                saveError = saveError,
+                animateContinuously = animateContinuously,
+                reducedMotion = reducedMotion,
+                onSaveClick = submitDoctor,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .imePadding(),
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Card 1: Required Doctor Credentials Bento Card
+                ClinicalBentoSurface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clinicalCardEntrance(
+                            visible = bentoVisible,
+                            reducedMotion = reducedMotion,
+                            offsetDp = 10.dp,
+                            durationMs = 250,
+                        ),
+                    backgroundColor = ClinicalSlateTokens.ElevatedTile,
+                    cornerRadius = 18.dp,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .drawBehind {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            ClinicalSlateTokens.ClinicalCyan.copy(alpha = 0.08f),
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(size.width * 0.88f, 24.dp.toPx()),
+                                        radius = 110.dp.toPx(),
+                                    ),
+                                    center = Offset(size.width * 0.88f, 24.dp.toPx()),
+                                    radius = 110.dp.toPx(),
+                                )
+                            }
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Practitioner Credentials",
+                                color = ClinicalSlateTokens.PrimaryText,
+                                fontSize = 16.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Text(
+                                text = "Required for medical certificate attestation and signature (* required)",
+                                color = ClinicalSlateTokens.SecondaryText,
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp,
+                            )
+                        }
+
+                        ClinicalBentoTextField(
+                            value = fullName,
+                            onValueChange = {
+                                fullName = it
+                                if (it.isNotBlank()) onClearFieldError(true, false, false, false, false)
+                            },
+                            label = "Full Registered Name",
+                            isRequired = true,
+                            isValid = fullNameValid,
+                            errorMessage = errors.fullNameError,
+                            shakeTrigger = shakeTrigger,
+                            reducedMotion = reducedMotion,
+                            imeAction = ImeAction.Next,
+                            modifier = Modifier.bringIntoViewRequester(fullNameRequester),
+                        )
+
+                        ClinicalBentoTextField(
+                            value = qualification,
+                            onValueChange = {
+                                qualification = it
+                                if (it.isNotBlank()) onClearFieldError(false, true, false, false, false)
+                            },
+                            label = "Qualification",
+                            isRequired = true,
+                            isValid = qualificationValid,
+                            errorMessage = errors.qualificationError,
+                            shakeTrigger = shakeTrigger,
+                            reducedMotion = reducedMotion,
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Next,
+                            offlineSuggestions = DoctorCredentialCatalog.commonQualifications,
+                            supportingHint = "Common offline suggestions (e.g., MBBS, MD); custom qualifications supported.",
+                            modifier = Modifier.bringIntoViewRequester(qualificationRequester),
+                        )
+
+                        MedicalCouncilAutocompleteField(
+                            councilName = medicalCouncil,
+                            councilId = medicalCouncilId,
+                            onCouncilTextChange = {
+                                medicalCouncil = it
+                                if (medicalCouncilId != IndianMedicalCouncilDirectory.CUSTOM_ID) {
+                                    medicalCouncilId = null
+                                }
+                                if (it.isNotBlank()) onClearFieldError(false, false, true, false, false)
+                            },
+                            onSelectDirectoryEntry = { entry ->
+                                medicalCouncilId = entry.id
+                                medicalCouncil = entry.officialName
+                                onClearFieldError(false, false, true, false, false)
+                            },
+                            onSelectCustomAuthority = {
+                                medicalCouncilId = IndianMedicalCouncilDirectory.CUSTOM_ID
+                                onClearFieldError(false, false, true, false, false)
+                            },
+                            onBrowseDirectory = { showCouncilPicker = true },
+                            errorMessage = errors.medicalCouncilError,
+                            shakeTrigger = shakeTrigger,
+                            reducedMotion = reducedMotion,
+                            modifier = Modifier.bringIntoViewRequester(councilRequester),
+                        )
+
+                        ClinicalBentoTextField(
+                            value = registrationNumber,
+                            onValueChange = {
+                                registrationNumber = it
+                                if (it.isNotBlank()) onClearFieldError(false, false, false, true, false)
+                            },
+                            label = "Registration Number",
+                            isRequired = true,
+                            isValid = regNoValid,
+                            errorMessage = errors.registrationNumberError,
+                            shakeTrigger = shakeTrigger,
+                            reducedMotion = reducedMotion,
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = if (optionalExpanded) ImeAction.Next else ImeAction.Done,
+                            onImeAction = if (!optionalExpanded) submitDoctor else null,
+                            modifier = Modifier.bringIntoViewRequester(regNoRequester),
+                        )
+                    }
+                }
+
+                // Card 2: Collapsible Optional Details Bento Accordion (includes Department Assignment)
+                AdditionalDoctorDetailsAccordion(
+                    expanded = optionalExpanded,
+                    onToggle = { optionalExpanded = !optionalExpanded },
+                    specialization = specialization,
+                    onSpecializationChange = { specialization = it },
+                    hprId = hprId,
+                    onHprIdChange = { hprId = it },
+                    registrationDate = registrationDate,
+                    onRegistrationDateChange = { registrationDate = it },
+                    contact = contact,
+                    onContactChange = { contact = it },
+                    email = email,
+                    onEmailChange = {
+                        email = it
+                        onClearFieldError(false, false, false, false, true)
                     },
-                    label = "New Department Name (e.g., General Medicine)",
-                    imeAction = ImeAction.Done,
-                )
-                CertQSecondaryButton(
-                    text = "Create Department",
-                    enabled = newDepartmentName.isNotBlank(),
-                    onClick = {
-                        onCreateDepartment(institute.id, newDepartmentName) { createdId ->
-                            selectedDepartmentId = createdId
-                            newDepartmentName = ""
+                    emailError = errors.emailError,
+                    assignDepartment = assignDepartment,
+                    onAssignDepartmentChange = { enabled ->
+                        assignDepartment = enabled
+                        if (!enabled) {
+                            departmentName = ""
                         }
                     },
+                    departmentName = departmentName,
+                    onDepartmentNameChange = { departmentName = it },
+                    existingDepartmentNames = existingDepartmentNames,
+                    shakeTrigger = shakeTrigger,
+                    reducedMotion = reducedMotion,
+                    modifier = Modifier.clinicalCardEntrance(
+                        visible = bentoVisible,
+                        reducedMotion = reducedMotion,
+                        offsetDp = 10.dp,
+                        durationMs = 260,
+                    ),
                 )
+
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
-
-        CertQPrimaryButton(
-            text = "Associate & Continue to Signature",
-            enabled = institute != null && doctor != null,
-            onClick = { onAssociateAndContinue(selectedDepartmentId) },
-        )
     }
 }
 
 @Composable
 fun SignatureConfigSetupScreen(
     prefs: OnboardingPreferencesState,
+    isSaving: Boolean = false,
+    saveSucceeded: Boolean = false,
+    saveError: String? = null,
+    onResetState: () -> Unit = {},
     onBack: () -> Unit,
     onContinue: (SignatureMode) -> Unit,
 ) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    val animateContinuously = rememberWelcomeAnimationsActive(reducedMotion)
+    var bentoVisible by remember { mutableStateOf(reducedMotion) }
     var selectedMode by rememberSaveable { mutableStateOf(prefs.signatureMode) }
-    val ext = CertQTheme.colors
 
-    OnboardingScaffold(
-        stepIndex = 4,
-        title = "Signature Configuration",
-        subtitle = "Visual signature preference for v1.0",
-        onBack = onBack,
-    ) {
-        Text(
-            text = "Choose how you prefer to sign printed or exported certificates. Visual signatures are for document presentation and are not cryptographic digital signatures.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = ext.mutedText,
-        )
+    ClinicalSlateSystemBarsEffect()
+    LaunchedEffect(Unit) {
+        onResetState()
+    }
+    LaunchedEffect(reducedMotion) {
+        if (!reducedMotion) bentoVisible = true
+    }
 
-        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-            SignatureMode.entries.forEach { mode ->
-                val isSelected = selectedMode == mode
-                val isAvailableNow = mode == SignatureMode.MANUAL_PRINT_AND_SIGN
-                val bg = if (isSelected) ext.selectedSurface else MaterialTheme.colorScheme.surface
-                val fg = if (isSelected) ext.onSelectedSurface else MaterialTheme.colorScheme.onSurface
-                val border = if (isSelected) MaterialTheme.colorScheme.primary else ext.subtleBorder
+    Scaffold(
+        containerColor = ClinicalSlateTokens.BaseCanvas,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            ClinicalSetupTopBar(
+                stepIndex = 3,
+                title = "Signature Configuration",
+                subtitle = "Configure how your certificates will be signed.",
+                reducedMotion = reducedMotion,
+                onBack = onBack,
+            )
+        },
+        bottomBar = {
+            ClinicalSaveActionDock(
+                buttonText = "Save & Continue to Numbering",
+                loadingText = "Saving Signature...",
+                allRequiredValid = true,
+                isSaving = isSaving,
+                saveSucceeded = saveSucceeded,
+                saveError = saveError,
+                animateContinuously = animateContinuously,
+                reducedMotion = reducedMotion,
+                onSaveClick = { onContinue(selectedMode) },
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .imePadding(),
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ClinicalBentoNoticeTile(
+                title = "Visual Signature Preference",
+                body = "Choose how you prefer to sign printed or exported certificates. Visual signatures are for document presentation and are not cryptographic digital signatures.",
+                icon = Icons.Rounded.Edit,
+                accentColor = ClinicalSlateTokens.ClinicalCyan,
+                modifier = Modifier.clinicalCardEntrance(bentoVisible, reducedMotion),
+            )
 
-                Surface(
+            ClinicalBentoSurface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clinicalCardEntrance(bentoVisible, reducedMotion, offsetDp = 10.dp, durationMs = 260),
+                backgroundColor = ClinicalSlateTokens.ElevatedTile,
+                cornerRadius = 18.dp,
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics {
-                            contentDescription = "${mode.label}, ${if (isSelected) "selected" else "not selected"}"
-                        },
-                    shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.dp, border),
-                    color = bg,
-                    contentColor = fg,
-                    onClick = { selectedMode = mode },
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(CertQSpacing.cardPadding),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
+                    Text(
+                        text = "Signature Mode",
+                        color = ClinicalSlateTokens.PrimaryText,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    SignatureMode.entries.forEach { mode ->
+                        val isSelected = selectedMode == mode
+                        val isAvailableNow = mode == SignatureMode.MANUAL_PRINT_AND_SIGN
+                        ClinicalBentoSelectionTile(
+                            title = mode.label,
+                            badgeLabel = if (isAvailableNow) "Available now" else "Planned (preference saved)",
+                            badgeActive = isAvailableNow,
                             selected = isSelected,
+                            reducedMotion = reducedMotion,
                             onClick = { selectedMode = mode },
                         )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = CertQSpacing.small),
-                            verticalArrangement = Arrangement.spacedBy(CertQSpacing.fine),
-                        ) {
-                            Text(
-                                text = mode.label,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = fg,
-                            )
-                            CertQStatusBadge(
-                                label = if (isAvailableNow) "Available now" else "Planned (preference saved)",
-                                tone = if (isAvailableNow) StatusBadgeTone.ENABLED else StatusBadgeTone.UNAVAILABLE,
-                            )
-                        }
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = "Selected",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
                     }
                 }
             }
-        }
 
-        CertQPrimaryButton(
-            text = "Save & Continue to Numbering",
-            onClick = { onContinue(selectedMode) },
-        )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
     }
 }
 
 @Composable
 fun NumberingConfigSetupScreen(
     numberingConfig: CertificateNumberingConfigEntity?,
+    isSaving: Boolean = false,
+    saveSucceeded: Boolean = false,
+    saveError: String? = null,
+    onResetState: () -> Unit = {},
     onBack: () -> Unit,
     onContinue: (prefix: String, includeYear: Boolean, resetAnnually: Boolean) -> Unit,
 ) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    val animateContinuously = rememberWelcomeAnimationsActive(reducedMotion)
+    var bentoVisible by remember { mutableStateOf(reducedMotion) }
     var prefix by rememberSaveable { mutableStateOf(numberingConfig?.prefix ?: "CERTQ") }
     var includeYear by rememberSaveable { mutableStateOf(numberingConfig?.includeYear ?: true) }
     var resetAnnually by rememberSaveable { mutableStateOf(numberingConfig?.resetAnnually ?: true) }
+    var prefixTouched by rememberSaveable { mutableStateOf(false) }
 
+    ClinicalSlateSystemBarsEffect()
+    LaunchedEffect(Unit) {
+        onResetState()
+    }
+    LaunchedEffect(reducedMotion) {
+        if (!reducedMotion) bentoVisible = true
+    }
+
+    val prefixValid = prefix.trim().isNotEmpty()
+    val prefixError = if ((prefixTouched || saveError != null) && !prefixValid) {
+        "Certificate prefix is required."
+    } else {
+        null
+    }
     val exampleNumber = CertificateNumberPreviewFormatter.formatExample(
         prefix = prefix,
         includeYear = includeYear,
     )
 
-    OnboardingScaffold(
-        stepIndex = 5,
-        title = "Certificate Numbering",
-        subtitle = "Institute-scoped sequence preferences",
-        onBack = onBack,
-    ) {
-        CertQFormTextField(
-            value = prefix,
-            onValueChange = { prefix = it },
-            label = "Certificate Prefix",
-            imeAction = ImeAction.Done,
-        )
-
-        CertQInfoPanel(
-            title = "Illustrative Example Format: $exampleNumber",
-            body = "Preview only — does not reserve or allocate a real certificate number. Actual numbers are assigned sequentially only when a certificate is issued and are never reused.",
-            tone = InfoPanelTone.INFO,
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+    Scaffold(
+        containerColor = ClinicalSlateTokens.BaseCanvas,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            ClinicalSetupTopBar(
+                stepIndex = 4,
+                title = "Certificate Numbering",
+                subtitle = "Set up your institute's certificate numbering.",
+                reducedMotion = reducedMotion,
+                onBack = onBack,
+            )
+        },
+        bottomBar = {
+            ClinicalSaveActionDock(
+                buttonText = "Save & Continue to Security",
+                loadingText = "Saving Numbering...",
+                allRequiredValid = prefixValid,
+                isSaving = isSaving,
+                saveSucceeded = saveSucceeded,
+                saveError = saveError,
+                animateContinuously = animateContinuously,
+                reducedMotion = reducedMotion,
+                onSaveClick = {
+                    prefixTouched = true
+                    onContinue(prefix, includeYear, resetAnnually)
+                },
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .imePadding(),
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ClinicalBentoSurface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clinicalCardEntrance(bentoVisible, reducedMotion),
+                backgroundColor = ClinicalSlateTokens.ElevatedTile,
+                cornerRadius = 18.dp,
             ) {
-                Text("Include year in certificate number", style = MaterialTheme.typography.bodyLarge)
-                Switch(checked = includeYear, onCheckedChange = { includeYear = it })
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "Numbering Format",
+                        color = ClinicalSlateTokens.PrimaryText,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    ClinicalBentoTextField(
+                        value = prefix,
+                        onValueChange = {
+                            prefix = it
+                            prefixTouched = true
+                            if (saveError != null) onResetState()
+                        },
+                        label = "Certificate Prefix",
+                        isRequired = true,
+                        isValid = prefixValid,
+                        errorMessage = prefixError,
+                        reducedMotion = reducedMotion,
+                        capitalization = KeyboardCapitalization.Characters,
+                        imeAction = ImeAction.Done,
+                    )
+                    ClinicalBentoToggleRow(
+                        title = "Include year in certificate number",
+                        subtitle = "Appends the issue year to keep annual records clear",
+                        checked = includeYear,
+                        onCheckedChange = { includeYear = it },
+                    )
+                    HorizontalDivider(color = ClinicalSlateTokens.HairlineBorder)
+                    ClinicalBentoToggleRow(
+                        title = "Reset sequence annually",
+                        subtitle = "Starts sequence from 00001 at the beginning of each calendar year",
+                        checked = resetAnnually,
+                        onCheckedChange = { resetAnnually = it },
+                    )
+                }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Reset sequence annually", style = MaterialTheme.typography.bodyLarge)
-                Switch(checked = resetAnnually, onCheckedChange = { resetAnnually = it })
-            }
+            ClinicalBentoNoticeTile(
+                title = "Example Format: $exampleNumber",
+                body = "Preview only — does not reserve or allocate a real certificate number. Actual numbers are assigned sequentially only when a certificate is issued and are never reused.",
+                icon = Icons.Rounded.Description,
+                accentColor = ClinicalSlateTokens.ClinicalTeal,
+                modifier = Modifier.clinicalCardEntrance(bentoVisible, reducedMotion, offsetDp = 10.dp, durationMs = 260),
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
         }
-
-        CertQPrimaryButton(
-            text = "Save & Continue to Security",
-            onClick = { onContinue(prefix, includeYear, resetAnnually) },
-        )
     }
 }
 
 @Composable
 fun SecurityPreferencesSetupScreen(
     prefs: OnboardingPreferencesState,
+    isSaving: Boolean = false,
+    saveSucceeded: Boolean = false,
+    saveError: String? = null,
+    onResetState: () -> Unit = {},
     onBack: () -> Unit,
     onContinue: (appLockPreferred: Boolean, biometricPreferred: Boolean, backupAcknowledged: Boolean) -> Unit,
 ) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    val animateContinuously = rememberWelcomeAnimationsActive(reducedMotion)
+    var bentoVisible by remember { mutableStateOf(reducedMotion) }
     var appLockPreferred by rememberSaveable { mutableStateOf(prefs.appLockPreferred) }
     var biometricPreferred by rememberSaveable { mutableStateOf(prefs.biometricPreferred) }
     var backupAcknowledged by rememberSaveable { mutableStateOf(prefs.backupAcknowledged) }
 
-    OnboardingScaffold(
-        stepIndex = 6,
-        title = "Security & Backup",
-        subtitle = "Preferences for upcoming lock & backup modules",
-        onBack = onBack,
-    ) {
-        CertQInfoPanel(
-            title = "Security Features Not Yet Active",
-            body = "Application PIN/biometric lock and password-encrypted .certqbackup are separate security controls scheduled for their dedicated security milestones. Your preferences below are saved for when those modules are enabled.",
-            tone = InfoPanelTone.WARNING,
-            icon = Icons.Rounded.Lock,
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.medium)) {
-            PreferenceStatusRow(
-                title = "Optional Application Lock (PIN / Password)",
-                statusLabel = if (appLockPreferred) "Preference: Enabled (Not yet available)" else "Disabled",
-                tone = if (appLockPreferred) StatusBadgeTone.UNAVAILABLE else StatusBadgeTone.DISABLED,
-                checked = appLockPreferred,
-                onCheckedChange = { appLockPreferred = it },
-            )
-            HorizontalDivider(color = CertQTheme.colors.subtleBorder)
-            PreferenceStatusRow(
-                title = "Biometric Unlock",
-                statusLabel = if (biometricPreferred) "Preference: Enabled (Not yet available)" else "Disabled",
-                tone = if (biometricPreferred) StatusBadgeTone.UNAVAILABLE else StatusBadgeTone.DISABLED,
-                checked = biometricPreferred,
-                onCheckedChange = { biometricPreferred = it },
-            )
-            HorizontalDivider(color = CertQTheme.colors.subtleBorder)
-            PreferenceStatusRow(
-                title = "Encrypted Backup Reminder",
-                statusLabel = if (backupAcknowledged) "Preference: Enabled (Not yet available)" else "Disabled",
-                tone = if (backupAcknowledged) StatusBadgeTone.UNAVAILABLE else StatusBadgeTone.DISABLED,
-                checked = backupAcknowledged,
-                onCheckedChange = { backupAcknowledged = it },
-            )
-        }
-
-        CertQPrimaryButton(
-            text = "Continue to Review",
-            onClick = { onContinue(appLockPreferred, biometricPreferred, backupAcknowledged) },
-        )
+    ClinicalSlateSystemBarsEffect()
+    LaunchedEffect(Unit) {
+        onResetState()
     }
-}
+    LaunchedEffect(reducedMotion) {
+        if (!reducedMotion) bentoVisible = true
+    }
 
-@Composable
-private fun PreferenceStatusRow(
-    title: String,
-    statusLabel: String,
-    tone: StatusBadgeTone,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Scaffold(
+        containerColor = ClinicalSlateTokens.BaseCanvas,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            ClinicalSetupTopBar(
+                stepIndex = 5,
+                title = "Security & Backup",
+                subtitle = "Protect your data and configure backup.",
+                reducedMotion = reducedMotion,
+                onBack = onBack,
+            )
+        },
+        bottomBar = {
+            ClinicalSaveActionDock(
+                buttonText = "Continue to Review",
+                loadingText = "Saving Preferences...",
+                allRequiredValid = true,
+                isSaving = isSaving,
+                saveSucceeded = saveSucceeded,
+                saveError = saveError,
+                animateContinuously = animateContinuously,
+                reducedMotion = reducedMotion,
+                onSaveClick = { onContinue(appLockPreferred, biometricPreferred, backupAcknowledged) },
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .imePadding(),
+            )
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .weight(1f)
-                .padding(end = CertQSpacing.small),
-            verticalArrangement = Arrangement.spacedBy(CertQSpacing.fine),
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge)
-            CertQStatusBadge(label = statusLabel, tone = tone)
+            ClinicalBentoNoticeTile(
+                title = "Security Features Not Yet Active",
+                body = "Application PIN/biometric lock and password-encrypted .certqbackup are separate controls scheduled for their dedicated security milestones. Your preferences below are saved locally.",
+                icon = Icons.Rounded.Lock,
+                accentColor = ClinicalSlateTokens.ClinicalCyan,
+                modifier = Modifier.clinicalCardEntrance(bentoVisible, reducedMotion),
+            )
+
+            ClinicalBentoSurface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clinicalCardEntrance(bentoVisible, reducedMotion, offsetDp = 10.dp, durationMs = 260),
+                backgroundColor = ClinicalSlateTokens.ElevatedTile,
+                cornerRadius = 18.dp,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Protection & Backup Preferences",
+                        color = ClinicalSlateTokens.PrimaryText,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    ClinicalBentoToggleRow(
+                        title = "Optional Application Lock (PIN / Password)",
+                        subtitle = if (appLockPreferred) "Preference: Enabled (Not yet active)" else "Disabled",
+                        checked = appLockPreferred,
+                        onCheckedChange = { appLockPreferred = it },
+                    )
+                    HorizontalDivider(color = ClinicalSlateTokens.HairlineBorder)
+                    ClinicalBentoToggleRow(
+                        title = "Biometric Unlock",
+                        subtitle = if (biometricPreferred) "Preference: Enabled (Not yet active)" else "Disabled",
+                        checked = biometricPreferred,
+                        onCheckedChange = { biometricPreferred = it },
+                    )
+                    HorizontalDivider(color = ClinicalSlateTokens.HairlineBorder)
+                    ClinicalBentoToggleRow(
+                        title = "Encrypted Backup Reminder",
+                        subtitle = if (backupAcknowledged) "Preference: Enabled (Not yet active)" else "Disabled",
+                        checked = backupAcknowledged,
+                        onCheckedChange = { backupAcknowledged = it },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -1549,10 +1713,21 @@ private fun PreferenceStatusRow(
 fun SetupReviewScreen(
     state: SetupSummaryState,
     reviewError: String?,
+    isCompleting: Boolean = false,
+    completeSucceeded: Boolean = false,
     onEditStep: (OnboardingStep) -> Unit,
     onBack: () -> Unit,
     onFinish: () -> Unit,
 ) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    val animateContinuously = rememberWelcomeAnimationsActive(reducedMotion)
+    var bentoVisible by remember { mutableStateOf(reducedMotion) }
+
+    ClinicalSlateSystemBarsEffect()
+    LaunchedEffect(reducedMotion) {
+        if (!reducedMotion) bentoVisible = true
+    }
+
     val doc = state.primaryDoctor
     val inst = state.primaryInstitute
     val num = state.numberingConfig
@@ -1561,82 +1736,100 @@ fun SetupReviewScreen(
         includeYear = num?.includeYear ?: true,
     )
 
-    OnboardingScaffold(
-        stepIndex = 7,
-        title = "Review & Finish",
-        subtitle = "Verify your saved setup details",
-        onBack = onBack,
-    ) {
-        if (!reviewError.isNullOrBlank()) {
-            CertQInfoPanel(
-                title = "Setup Incomplete",
-                body = reviewError,
-                tone = InfoPanelTone.WARNING,
+    Scaffold(
+        containerColor = ClinicalSlateTokens.BaseCanvas,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            ClinicalSetupTopBar(
+                stepIndex = 6,
+                title = "Review & Finish",
+                subtitle = "Review your setup before opening CertQ.",
+                reducedMotion = reducedMotion,
+                onBack = onBack,
             )
-        }
-
-        ReviewSectionCard(
-            title = "Institute",
-            onEdit = { onEditStep(OnboardingStep.INSTITUTE_PROFILE) },
+        },
+        bottomBar = {
+            ClinicalSaveActionDock(
+                buttonText = "Finish & Open Dashboard",
+                loadingText = "Finalizing Setup...",
+                allRequiredValid = state.isReadyToIssue,
+                isSaving = isCompleting,
+                saveSucceeded = completeSucceeded,
+                saveError = reviewError,
+                animateContinuously = animateContinuously,
+                reducedMotion = reducedMotion,
+                onSaveClick = onFinish,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .imePadding(),
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ReviewRow("Name", inst?.name.orEmpty())
-            ReviewRow("Address", inst?.address.orEmpty())
-            ReviewRow("Contact Number", inst?.contactNumber.orEmpty())
-            if (!inst?.hfrId.isNullOrBlank()) ReviewRow("HFR ID", inst?.hfrId.orEmpty())
-            if (!inst?.ceaNumber.isNullOrBlank()) ReviewRow("CEA Registration", inst?.ceaNumber.orEmpty())
-        }
+            ReviewSectionCard(
+                title = "Institute",
+                onEdit = { onEditStep(OnboardingStep.INSTITUTE_PROFILE) },
+                modifier = Modifier.clinicalCardEntrance(bentoVisible, reducedMotion),
+            ) {
+                ReviewRow("Name", inst?.name.orEmpty())
+                ReviewRow("Address", inst?.address.orEmpty())
+                ReviewRow("Contact Number", inst?.contactNumber.orEmpty())
+                if (!inst?.hfrId.isNullOrBlank()) ReviewRow("HFR ID", inst?.hfrId.orEmpty())
+                if (!inst?.ceaNumber.isNullOrBlank()) ReviewRow("CEA Registration", inst?.ceaNumber.orEmpty())
+            }
 
-        ReviewSectionCard(
-            title = "Doctor",
-            onEdit = { onEditStep(OnboardingStep.DOCTOR_PROFILE) },
-        ) {
-            ReviewRow("Registered Name", doc?.fullName.orEmpty())
-            ReviewRow("Qualification", doc?.qualification.orEmpty())
-            ReviewRow("Medical Council", doc?.medicalCouncil.orEmpty())
-            ReviewRow("Registration Number", doc?.registrationNumber.orEmpty())
-            if (!doc?.specialization.isNullOrBlank()) ReviewRow("Specialization", doc?.specialization.orEmpty())
-            if (!doc?.hprId.isNullOrBlank()) ReviewRow("HPR ID", doc?.hprId.orEmpty())
-        }
+            ReviewSectionCard(
+                title = "Doctor",
+                onEdit = { onEditStep(OnboardingStep.DOCTOR_PROFILE) },
+                modifier = Modifier.clinicalCardEntrance(bentoVisible, reducedMotion, offsetDp = 10.dp, durationMs = 255),
+            ) {
+                ReviewRow("Registered Name", doc?.fullName.orEmpty())
+                ReviewRow("Qualification", doc?.qualification.orEmpty())
+                ReviewRow("Medical Council", doc?.medicalCouncil.orEmpty())
+                ReviewRow("Registration Number", doc?.registrationNumber.orEmpty())
+                if (!doc?.specialization.isNullOrBlank()) ReviewRow("Specialization", doc?.specialization.orEmpty())
+                if (!doc?.hprId.isNullOrBlank()) ReviewRow("HPR ID", doc?.hprId.orEmpty())
+                ReviewRow(
+                    "Associated Institute",
+                    if (state.hasActiveAssociation && !inst?.name.isNullOrBlank()) {
+                        inst?.name.orEmpty()
+                    } else {
+                        "Not yet associated"
+                    },
+                )
+                ReviewRow(
+                    "Department",
+                    state.associatedDepartment?.name ?: "No Department (General / Solo)",
+                )
+            }
 
-        ReviewSectionCard(
-            title = "Association",
-            onEdit = { onEditStep(OnboardingStep.DOCTOR_ASSOCIATION) },
-        ) {
-            ReviewRow("Selected Institute", inst?.name.orEmpty())
-            ReviewRow(
-                "Department",
-                state.associatedDepartment?.name ?: "No department (General / Solo)",
-            )
-            ReviewRow(
-                "Status",
-                if (state.hasActiveAssociation) "Associated" else "Not yet associated",
-            )
-        }
+            ReviewSectionCard(
+                title = "Configuration",
+                onEdit = { onEditStep(OnboardingStep.SIGNATURE_CONFIG) },
+                modifier = Modifier.clinicalCardEntrance(bentoVisible, reducedMotion, offsetDp = 10.dp, durationMs = 260),
+            ) {
+                ReviewRow("Signature Mode", state.prefs.signatureMode.label)
+                ReviewRow("Example Number Format", "$exampleFormat (preview only)")
+                ReviewRow("Annual Reset", if (num?.resetAnnually != false) "Enabled" else "Disabled")
+                ReviewRow(
+                    "Application Lock",
+                    if (state.prefs.appLockPreferred) "Preferred (Not yet active)" else "Disabled",
+                )
+                ReviewRow(
+                    "Biometric Unlock",
+                    if (state.prefs.biometricPreferred) "Preferred (Not yet active)" else "Disabled",
+                )
+            }
 
-        ReviewSectionCard(
-            title = "Configuration",
-            onEdit = { onEditStep(OnboardingStep.SIGNATURE_CONFIG) },
-        ) {
-            ReviewRow("Signature Mode", state.prefs.signatureMode.label)
-            ReviewRow("Example Number Format", "$exampleFormat (preview only)")
-            ReviewRow("Annual Reset", if (num?.resetAnnually != false) "Enabled" else "Disabled")
-            ReviewRow(
-                "Application Lock",
-                if (state.prefs.appLockPreferred) "Preferred (Not yet active)" else "Disabled",
-            )
-            ReviewRow(
-                "Biometric Unlock",
-                if (state.prefs.biometricPreferred) "Preferred (Not yet active)" else "Disabled",
-            )
+            Spacer(modifier = Modifier.height(8.dp))
         }
-
-        CertQPrimaryButton(
-            text = "Finish & Open Dashboard",
-            onClick = onFinish,
-            leadingIcon = Icons.Rounded.CheckCircle,
-            containerColor = CertQColors.ClinicalGreen,
-            contentColor = CertQColors.PureWhite,
-        )
     }
 }
 
@@ -1644,42 +1837,70 @@ fun SetupReviewScreen(
 private fun ReviewSectionCard(
     title: String,
     onEdit: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    CertQCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    ClinicalBentoSurface(
+        modifier = modifier.fillMaxWidth(),
+        backgroundColor = ClinicalSlateTokens.ElevatedTile,
+        cornerRadius = 18.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            CertQGhostButton(
-                text = "Edit",
-                onClick = onEdit,
-                leadingIcon = Icons.Rounded.Edit,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    color = ClinicalSlateTokens.PrimaryText,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() },
+                )
+                TextButton(
+                    onClick = onEdit,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = ClinicalSlateTokens.ClinicalCyan,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = "Edit",
+                        color = ClinicalSlateTokens.ClinicalCyan,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+            HorizontalDivider(color = ClinicalSlateTokens.HairlineBorder)
+            content()
         }
-        HorizontalDivider(color = CertQTheme.colors.subtleBorder)
-        content()
     }
 }
 
 @Composable
 private fun ReviewRow(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.fine)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = CertQTheme.colors.mutedText,
+            color = ClinicalSlateTokens.SecondaryText,
+            fontSize = 12.sp,
         )
         Text(
             text = value.ifBlank { "Not provided" },
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = ClinicalSlateTokens.PrimaryText,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
         )
     }
 }

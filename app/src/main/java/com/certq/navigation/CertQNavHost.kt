@@ -1,7 +1,16 @@
 package com.certq.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,6 +29,7 @@ import com.certq.core.data.repository.SetupSummaryState
 import com.certq.core.designsystem.component.CertQProgressIndicator
 import com.certq.core.designsystem.component.FloatingIslandNavBar
 import com.certq.core.designsystem.component.TopLevelDestination
+import com.certq.core.designsystem.theme.rememberReducedMotionEnabled
 import com.certq.core.domain.model.OnboardingStep
 import com.certq.feature.main.HistoryScreen
 import com.certq.feature.certificates.CertificateDetailScreen
@@ -42,7 +52,7 @@ import com.certq.feature.doctors.DoctorAssociationScreen
 import com.certq.feature.doctors.DoctorDetailsScreen
 import com.certq.feature.doctors.DoctorListScreen
 import com.certq.feature.doctors.DoctorViewModel
-import com.certq.feature.onboarding.DoctorAssociationSetupScreen
+import com.certq.feature.onboarding.ClinicalSlateTokens
 import com.certq.feature.onboarding.DoctorProfileSetupScreen
 import com.certq.feature.onboarding.InstituteProfileSetupScreen
 import com.certq.feature.onboarding.NumberingConfigSetupScreen
@@ -62,9 +72,7 @@ fun resolveResumeSetupRoute(state: SetupSummaryState): String {
     val saved = state.prefs.currentStep
     return if (saved == OnboardingStep.COMPLETED || saved == OnboardingStep.WELCOME) {
         when {
-            state.primaryInstitute != null && state.primaryDoctor != null && !state.hasActiveAssociation ->
-                OnboardingStep.DOCTOR_ASSOCIATION.route
-            state.primaryInstitute != null && state.primaryDoctor == null ->
+            state.primaryInstitute != null && (state.primaryDoctor == null || !state.hasActiveAssociation) ->
                 OnboardingStep.DOCTOR_PROFILE.route
             else -> OnboardingStep.INSTITUTE_PROFILE.route
         }
@@ -108,12 +116,26 @@ fun CertQNavHost(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val currentTopLevel = TopLevelDestination.entries.firstOrNull { it.route == currentRoute }
+    val reducedMotion = rememberReducedMotionEnabled()
+    val isClinicalSlateRoute =
+        currentRoute == OnboardingStep.WELCOME.route ||
+            currentRoute == OnboardingStep.INSTITUTE_PROFILE.route ||
+            currentRoute == OnboardingStep.DOCTOR_PROFILE.route ||
+            currentRoute == OnboardingStep.SIGNATURE_CONFIG.route ||
+            currentRoute == OnboardingStep.NUMBERING_CONFIG.route ||
+            currentRoute == OnboardingStep.SECURITY_PREFERENCES.route ||
+            currentRoute == OnboardingStep.REVIEW.route
 
     val navigateToResumeSetup: () -> Unit = {
         navController.navigate(resolveResumeSetupRoute(state))
     }
 
     Scaffold(
+        containerColor = if (isClinicalSlateRoute) {
+            ClinicalSlateTokens.BaseCanvas
+        } else {
+            MaterialTheme.colorScheme.background
+        },
         bottomBar = {
             if (currentTopLevel != null) {
                 FloatingIslandNavBar(
@@ -135,7 +157,36 @@ fun CertQNavHost(
             navController = navController,
             startDestination = startDestination,
         ) {
-            composable(OnboardingStep.WELCOME.route) {
+            composable(
+                route = OnboardingStep.WELCOME.route,
+                exitTransition = {
+                    when (targetState.destination.route) {
+                        OnboardingStep.INSTITUTE_PROFILE.route -> if (reducedMotion) {
+                            ExitTransition.None
+                        } else {
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> -fullWidth / 4 } +
+                                fadeOut(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
+                        }
+                        else -> null
+                    }
+                },
+                popEnterTransition = {
+                    if (initialState.destination.route == OnboardingStep.INSTITUTE_PROFILE.route) {
+                        if (reducedMotion) {
+                            EnterTransition.None
+                        } else {
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> -fullWidth / 4 } +
+                                fadeIn(animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing))
+                        }
+                    } else {
+                        null
+                    }
+                },
+            ) {
                 WelcomeScreen(
                     onGetStarted = {
                         viewModel.setCurrentStep(OnboardingStep.INSTITUTE_PROFILE)
@@ -151,7 +202,64 @@ fun CertQNavHost(
                 )
             }
 
-            composable(OnboardingStep.INSTITUTE_PROFILE.route) {
+            composable(
+                route = OnboardingStep.INSTITUTE_PROFILE.route,
+                enterTransition = {
+                    when (initialState.destination.route) {
+                        OnboardingStep.WELCOME.route -> if (reducedMotion) {
+                            EnterTransition.None
+                        } else {
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> fullWidth } +
+                                fadeIn(animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing))
+                        }
+                        else -> null
+                    }
+                },
+                exitTransition = {
+                    if (targetState.destination.route == OnboardingStep.DOCTOR_PROFILE.route) {
+                        if (reducedMotion) {
+                            ExitTransition.None
+                        } else {
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> -fullWidth / 4 } +
+                                fadeOut(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
+                        }
+                    } else {
+                        null
+                    }
+                },
+                popEnterTransition = {
+                    if (initialState.destination.route == OnboardingStep.DOCTOR_PROFILE.route) {
+                        if (reducedMotion) {
+                            EnterTransition.None
+                        } else {
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> -fullWidth / 4 } +
+                                fadeIn(animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing))
+                        }
+                    } else {
+                        null
+                    }
+                },
+                popExitTransition = {
+                    if (targetState.destination.route == OnboardingStep.WELCOME.route) {
+                        if (reducedMotion) {
+                            ExitTransition.None
+                        } else {
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> fullWidth } +
+                                fadeOut(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
+                        }
+                    } else {
+                        null
+                    }
+                },
+            ) {
                 val isSavingInstitute by viewModel.isSavingInstitute.collectAsStateWithLifecycle()
                 val instituteSaveSucceeded by viewModel.instituteSaveSucceeded.collectAsStateWithLifecycle()
                 val instituteSaveError by viewModel.instituteSaveError.collectAsStateWithLifecycle()
@@ -219,11 +327,50 @@ fun CertQNavHost(
                 )
             }
 
-            composable(OnboardingStep.DOCTOR_PROFILE.route) {
+            composable(
+                route = OnboardingStep.DOCTOR_PROFILE.route,
+                enterTransition = {
+                    if (initialState.destination.route == OnboardingStep.INSTITUTE_PROFILE.route) {
+                        if (reducedMotion) {
+                            EnterTransition.None
+                        } else {
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> fullWidth } +
+                                fadeIn(animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing))
+                        }
+                    } else {
+                        null
+                    }
+                },
+                popExitTransition = {
+                    if (targetState.destination.route == OnboardingStep.INSTITUTE_PROFILE.route) {
+                        if (reducedMotion) {
+                            ExitTransition.None
+                        } else {
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                            ) { fullWidth -> fullWidth } +
+                                fadeOut(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing))
+                        }
+                    } else {
+                        null
+                    }
+                },
+            ) {
+                val isSavingDoctor by viewModel.isSavingDoctor.collectAsStateWithLifecycle()
+                val doctorSaveSucceeded by viewModel.doctorSaveSucceeded.collectAsStateWithLifecycle()
+                val doctorSaveError by viewModel.doctorSaveError.collectAsStateWithLifecycle()
                 DoctorProfileSetupScreen(
                     doctor = state.primaryDoctor,
-                    instituteName = state.primaryInstitute?.name,
+                    institute = state.primaryInstitute,
+                    existingDepartments = state.selectedInstituteDepartments,
+                    associatedDepartment = state.associatedDepartment,
                     errors = doctorErrors,
+                    isSaving = isSavingDoctor,
+                    saveSucceeded = doctorSaveSucceeded,
+                    saveError = doctorSaveError,
+                    currentStep = OnboardingStep.DOCTOR_PROFILE.order,
                     onResetErrors = { viewModel.resetDoctorErrors() },
                     onClearFieldError = { fullName, qualification, council, regNo, email ->
                         viewModel.clearDoctorFieldError(
@@ -254,7 +401,7 @@ fun CertQNavHost(
                             navController.navigate(OnboardingStep.INSTITUTE_PROFILE.route)
                         }
                     },
-                    onSaveAndContinue = { fullName, qualification, specialization, councilId, council, regNo, regDate, hprId, contact, email ->
+                    onSaveAndContinue = { fullName, qualification, specialization, councilId, council, regNo, regDate, hprId, contact, email, instituteId, departmentName ->
                         viewModel.saveDoctorAndContinue(
                             fullName = fullName,
                             qualification = qualification,
@@ -266,32 +413,9 @@ fun CertQNavHost(
                             hprId = hprId,
                             contact = contact,
                             email = email,
+                            instituteId = instituteId,
+                            departmentName = departmentName,
                         ) {
-                            navController.navigate(OnboardingStep.DOCTOR_ASSOCIATION.route)
-                        }
-                    },
-                )
-            }
-
-            composable(OnboardingStep.DOCTOR_ASSOCIATION.route) {
-                DoctorAssociationSetupScreen(
-                    institute = state.primaryInstitute,
-                    doctor = state.primaryDoctor,
-                    departments = state.selectedInstituteDepartments,
-                    currentDepartmentId = state.activeAssociation?.departmentId,
-                    associationError = associationError,
-                    onClearError = { viewModel.clearAssociationError() },
-                    onCreateDepartment = { instId, deptName, onCreated ->
-                        viewModel.createDepartmentForAssociation(instId, deptName, onCreated)
-                    },
-                    onBack = {
-                        viewModel.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
-                        if (!navController.popBackStack()) {
-                            navController.navigate(OnboardingStep.DOCTOR_PROFILE.route)
-                        }
-                    },
-                    onAssociateAndContinue = { departmentId ->
-                        viewModel.associateDoctorAndContinue(departmentId) {
                             navController.navigate(OnboardingStep.SIGNATURE_CONFIG.route)
                         }
                     },
@@ -299,12 +423,19 @@ fun CertQNavHost(
             }
 
             composable(OnboardingStep.SIGNATURE_CONFIG.route) {
+                val isSavingSig by viewModel.isSavingSignature.collectAsStateWithLifecycle()
+                val sigSucceeded by viewModel.signatureSaveSucceeded.collectAsStateWithLifecycle()
+                val sigError by viewModel.signatureSaveError.collectAsStateWithLifecycle()
                 SignatureConfigSetupScreen(
                     prefs = state.prefs,
+                    isSaving = isSavingSig,
+                    saveSucceeded = sigSucceeded,
+                    saveError = sigError,
+                    onResetState = { viewModel.resetSignatureState() },
                     onBack = {
-                        viewModel.setCurrentStep(OnboardingStep.DOCTOR_ASSOCIATION)
+                        viewModel.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
                         if (!navController.popBackStack()) {
-                            navController.navigate(OnboardingStep.DOCTOR_ASSOCIATION.route)
+                            navController.navigate(OnboardingStep.DOCTOR_PROFILE.route)
                         }
                     },
                     onContinue = { mode ->
@@ -316,8 +447,15 @@ fun CertQNavHost(
             }
 
             composable(OnboardingStep.NUMBERING_CONFIG.route) {
+                val isSavingNum by viewModel.isSavingNumbering.collectAsStateWithLifecycle()
+                val numSucceeded by viewModel.numberingSaveSucceeded.collectAsStateWithLifecycle()
+                val numError by viewModel.numberingSaveError.collectAsStateWithLifecycle()
                 NumberingConfigSetupScreen(
                     numberingConfig = state.numberingConfig,
+                    isSaving = isSavingNum,
+                    saveSucceeded = numSucceeded,
+                    saveError = numError,
+                    onResetState = { viewModel.resetNumberingState() },
                     onBack = {
                         viewModel.setCurrentStep(OnboardingStep.SIGNATURE_CONFIG)
                         if (!navController.popBackStack()) {
@@ -333,8 +471,15 @@ fun CertQNavHost(
             }
 
             composable(OnboardingStep.SECURITY_PREFERENCES.route) {
+                val isSavingSec by viewModel.isSavingSecurity.collectAsStateWithLifecycle()
+                val secSucceeded by viewModel.securitySaveSucceeded.collectAsStateWithLifecycle()
+                val secError by viewModel.securitySaveError.collectAsStateWithLifecycle()
                 SecurityPreferencesSetupScreen(
                     prefs = state.prefs,
+                    isSaving = isSavingSec,
+                    saveSucceeded = secSucceeded,
+                    saveError = secError,
+                    onResetState = { viewModel.resetSecurityState() },
                     onBack = {
                         viewModel.setCurrentStep(OnboardingStep.NUMBERING_CONFIG)
                         if (!navController.popBackStack()) {
@@ -350,9 +495,13 @@ fun CertQNavHost(
             }
 
             composable(OnboardingStep.REVIEW.route) {
+                val isCompleting by viewModel.isCompletingSetup.collectAsStateWithLifecycle()
+                val completeSucceeded by viewModel.setupCompleteSucceeded.collectAsStateWithLifecycle()
                 SetupReviewScreen(
                     state = state,
                     reviewError = reviewError,
+                    isCompleting = isCompleting,
+                    completeSucceeded = completeSucceeded,
                     onEditStep = { targetStep ->
                         viewModel.clearReviewError()
                         viewModel.setCurrentStep(targetStep)

@@ -52,7 +52,11 @@ class OnboardingPreferencesDataStore @Inject constructor(
 
     val state: Flow<OnboardingPreferencesState> = context.certqDataStore.data.map { prefs ->
         val stepName = prefs[Keys.CURRENT_STEP]
-        val step = OnboardingStep.entries.firstOrNull { it.name == stepName } ?: OnboardingStep.WELCOME
+        val step = if (stepName == "DOCTOR_ASSOCIATION") {
+            OnboardingStep.DOCTOR_PROFILE
+        } else {
+            OnboardingStep.entries.firstOrNull { it.name == stepName } ?: OnboardingStep.WELCOME
+        }
         val sigName = prefs[Keys.SIGNATURE_MODE]
         val sigMode = SignatureMode.entries.firstOrNull { it.name == sigName } ?: SignatureMode.MANUAL_PRINT_AND_SIGN
 

@@ -13,13 +13,14 @@ object CertQSpacing {
     // Touch targets & layout bounds
     val minTouchTarget = 48.dp
     val screenHorizontalMargin = 16.dp
-    val cardPadding = 16.dp
+    val cardPadding = 18.dp
+    val bentoGap = 14.dp
 }
 
 object CertQRadius {
-    val small = 8.dp
-    val medium = 12.dp
-    val large = 16.dp
+    val small = 12.dp
+    val medium = 18.dp
+    val large = 22.dp
     val pill = 28.dp
 }
 

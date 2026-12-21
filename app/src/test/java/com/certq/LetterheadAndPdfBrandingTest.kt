@@ -175,12 +175,12 @@ class LetterheadAndPdfBrandingTest {
         val pngRes = InstituteMediaAssetManager.importFromBytes(context, createTestPngBytes(), InstituteAssetKind.LOGO)
         assertTrue(pngRes.isSuccess)
         val pngPath = pngRes.getOrThrow()
-        assertTrue(File(pngPath).exists())
-        assertNotNull(InstituteMediaAssetManager.decodeThumbnail(pngPath))
+        assertTrue(InstituteMediaAssetManager.resolveAssetFile(context.filesDir, pngPath)!!.exists())
+        assertNotNull(InstituteMediaAssetManager.decodeThumbnail(context, pngPath))
 
         val jpgRes = InstituteMediaAssetManager.importFromBytes(context, createTestJpegBytes(), InstituteAssetKind.CUSTOM_HEADER)
         assertTrue(jpgRes.isSuccess)
-        assertTrue(File(jpgRes.getOrThrow()).exists())
+        assertTrue(InstituteMediaAssetManager.resolveAssetFile(context.filesDir, jpgRes.getOrThrow())!!.exists())
 
         // Reject unsupported format
         val svgBytes = "<svg xmlns='http://www.w3.org/2000/svg'></svg>".toByteArray()
@@ -253,7 +253,7 @@ class LetterheadAndPdfBrandingTest {
             // Issue & verify all 3 paper sizes and letterhead snapshot
             val issued = issuanceRepo.issueDraft(draftId, PdfPaperSize.entries[idx % 3], "Bengaluru", null, true).getOrThrow()
             assertEquals(design.id, issued.institute.letterheadId)
-            val pdfFile = File(issued.entity.pdfPath!!)
+            val pdfFile = InstituteMediaAssetManager.resolveAssetFile(context.filesDir, issued.entity.pdfPath!!)!!
             assertTrue(pdfFile.exists() && pdfFile.length() > 0L)
         }
 
@@ -291,12 +291,12 @@ class LetterheadAndPdfBrandingTest {
         val draftId = draftRepo.createDraft(CertificateType.MEDICAL_LEAVE, patientId, docId, instId, null).getOrThrow()
         draftRepo.saveDraftContent(draftId, MedicalLeavePayload(today, "Fever", today, today), true).getOrThrow()
         val issued1 = issuanceRepo.issueDraft(draftId, PdfPaperSize.A4, null, null, true).getOrThrow()
-        val origPdfBytes = File(issued1.entity.pdfPath!!).readBytes()
+        val origPdfBytes = InstituteMediaAssetManager.resolveAssetFile(context.filesDir, issued1.entity.pdfPath!!)!!.readBytes()
         val origLogoSnap = issued1.config.logoAssetSnapshotPath!!
-        assertTrue(File(origLogoSnap).exists())
+        assertTrue(InstituteMediaAssetManager.resolveAssetFile(context.filesDir, origLogoSnap)!!.exists())
 
         // Mutate institute: switch to TRADITIONAL_MEDICAL and remove/delete original logo file
-        File(logoA).delete()
+        InstituteMediaAssetManager.resolveAssetFile(context.filesDir, logoA)!!.delete()
         orgRepo.saveInstitute(
             existingId = instId,
             name = "Sunrise Super Specialty",
@@ -315,8 +315,8 @@ class LetterheadAndPdfBrandingTest {
         val reloaded = issuanceRepo.observeIssuedDetail(issued1.entity.id).first()!!
         assertEquals(LetterheadDesign.CLINICAL_BLUE.id, reloaded.institute.letterheadId)
         assertEquals("Sunrise Clinic", reloaded.institute.name)
-        assertTrue(File(reloaded.config.logoAssetSnapshotPath!!).exists())
-        assertArrayEquals(origPdfBytes, File(reloaded.entity.pdfPath!!).readBytes())
+        assertTrue(InstituteMediaAssetManager.resolveAssetFile(context.filesDir, reloaded.config.logoAssetSnapshotPath!!)!!.exists())
+        assertArrayEquals(origPdfBytes, InstituteMediaAssetManager.resolveAssetFile(context.filesDir, reloaded.entity.pdfPath!!)!!.readBytes())
         assertFalse(reloaded.wordingText.contains("Sunrise Super Specialty"))
 
         // Future certificate uses updated letterheadId
@@ -388,6 +388,7 @@ class LetterheadAndPdfBrandingTest {
                     logoAssetSnapshotPath = wideLogo,
                     headerAssetSnapshotPath = customHeader,
                 ),
+                assetBaseDir = context.filesDir,
             )
             val outFile = File(context.cacheDir, "trace_${design.name}.pdf")
             val (_, trace) = pdfGenerator.generateToFileWithTrace(req, outFile).getOrThrow()
@@ -428,6 +429,7 @@ class LetterheadAndPdfBrandingTest {
                 logoAssetSnapshotPath = squareLogo,
                 headerAssetSnapshotPath = corruptHeader,
             ),
+            assetBaseDir = context.filesDir,
         )
         val multiFile = File(context.cacheDir, "trace_multipage_a5.pdf")
         val (_, multiTrace) = pdfGenerator.generateToFileWithTrace(sqReq, multiFile).getOrThrow()
@@ -529,6 +531,7 @@ class LetterheadAndPdfBrandingTest {
                 logoAssetSnapshotPath = wideLogo,
                 keyFacts = renderedWithDiag.keyFacts,
             ),
+            assetBaseDir = context.filesDir,
         )
         val outFile = File(context.cacheDir, "trace_3d2_balanced.pdf")
         val (_, trace) = pdfGenerator.generateToFileWithTrace(req, outFile).getOrThrow()

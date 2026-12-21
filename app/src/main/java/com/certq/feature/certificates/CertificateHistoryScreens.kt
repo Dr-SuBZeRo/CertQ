@@ -87,7 +87,7 @@ fun CertificateHistoryScreen(
             start = CertQSpacing.screenHorizontalMargin,
             end = CertQSpacing.screenHorizontalMargin,
             top = contentPadding.calculateTopPadding() + CertQSpacing.medium,
-            bottom = contentPadding.calculateBottomPadding() + 96.dp,
+            bottom = contentPadding.calculateBottomPadding() + CertQSpacing.large,
         ),
         verticalArrangement = Arrangement.spacedBy(CertQSpacing.medium),
     ) {

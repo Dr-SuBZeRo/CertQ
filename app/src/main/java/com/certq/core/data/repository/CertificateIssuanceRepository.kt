@@ -28,10 +28,13 @@ import com.certq.core.domain.model.MedicalLeaveExtensionPayload
 import com.certq.core.domain.model.MedicalLeavePayload
 import com.certq.core.domain.model.PatientSnapshot
 import com.certq.core.domain.model.PdfPaperSize
+import com.certq.core.domain.model.SignatureMode
 import com.certq.core.domain.model.defaultPayloadFor
 import com.certq.core.domain.model.parseCertificateType
 import com.certq.core.domain.validation.CertificateValidator
+import com.certq.core.domain.validation.SetupValidators
 import com.certq.core.pdf.CertificatePdfGenerator
+import com.certq.core.pdf.InstituteMediaAssetManager
 import com.certq.core.pdf.PdfGenerationRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -317,18 +320,63 @@ class CertificateIssuanceRepository @Inject constructor(
                 .atZone(ZoneId.systemDefault())
                 .year
 
-            val assetDir = File(context.filesDir, "certificates/assets")
-            val sigAssetSnap = snapshotAssetFile(doctor.signatureAssetPath, assetDir, "cert_${draftId}_sig")
-            val logoAssetSnap = snapshotAssetFile(institute.logoPath, assetDir, "cert_${draftId}_logo")
-            val headerAssetSnap = snapshotAssetFile(institute.customHeaderPath, assetDir, "cert_${draftId}_header")
+            val assetDir = File(context.filesDir, InstituteMediaAssetManager.CERTIFICATE_ASSETS_DIR)
+            val stagedAssets = mutableListOf<File>()
+            val sigMode = SignatureMode.entries.firstOrNull { it.name == doctor.signatureMode }
+                ?: SignatureMode.MANUAL_PRINT_AND_SIGN
+            val sigAssetRequired = (sigMode == SignatureMode.DRAW || sigMode == SignatureMode.IMPORT_IMAGE) &&
+                !doctor.signatureAssetPath.isNullOrBlank()
+
+            val sigAssetSnap = snapshotAssetFile(
+                sourcePath = doctor.signatureAssetPath,
+                targetDir = assetDir,
+                prefix = "cert_${draftId}_sig",
+                assetLabel = "doctor signature",
+                mandatory = sigAssetRequired,
+            ).getOrElse { err ->
+                stagedAssets.forEach { it.delete() }
+                throw err
+            }
+            sigAssetSnap?.let { InstituteMediaAssetManager.resolveAssetFile(context.filesDir, it) }?.let { stagedAssets += it }
+
+            val logoAssetSnap = snapshotAssetFile(
+                sourcePath = institute.logoPath,
+                targetDir = assetDir,
+                prefix = "cert_${draftId}_logo",
+                assetLabel = "institute logo",
+                mandatory = !institute.logoPath.isNullOrBlank(),
+            ).getOrElse { err ->
+                stagedAssets.forEach { it.delete() }
+                throw err
+            }
+            logoAssetSnap?.let { InstituteMediaAssetManager.resolveAssetFile(context.filesDir, it) }?.let { stagedAssets += it }
+
+            val headerAssetSnap = snapshotAssetFile(
+                sourcePath = institute.customHeaderPath,
+                targetDir = assetDir,
+                prefix = "cert_${draftId}_header",
+                assetLabel = "custom header",
+                mandatory = !institute.customHeaderPath.isNullOrBlank(),
+            ).getOrElse { err ->
+                stagedAssets.forEach { it.delete() }
+                throw err
+            }
+            headerAssetSnap?.let { InstituteMediaAssetManager.resolveAssetFile(context.filesDir, it) }?.let { stagedAssets += it }
 
             val stagedFile = File(context.cacheDir, "staged_pdfs/cert_${draftId}_${UUID.randomUUID()}.pdf")
-            val finalFile = File(context.filesDir, "certificates/cert_${draftId}.pdf")
+            val finalRelPath = "certificates/cert_${draftId}.pdf"
+            val finalFile = File(context.filesDir, finalRelPath)
             var committed = false
 
             try {
                 val updatedEntity = db.withTransaction {
                     val existingCfg = numberingConfigDao.getForInstitute(institute.id)
+                    if (existingCfg != null) {
+                        val cfgValidation = SetupValidators.validateNumberingConfig(existingCfg, institute.id)
+                        require(cfgValidation.isValid) {
+                            cfgValidation.firstErrorMessage ?: "Invalid institute numbering configuration."
+                        }
+                    }
                     val allocated = CertificateNumberAllocator.allocateNext(
                         existingConfig = existingCfg,
                         instituteId = institute.id,
@@ -365,6 +413,7 @@ class CertificateIssuanceRepository @Inject constructor(
                             department = departmentSnap,
                             config = configSnap,
                             watermarkText = null,
+                            assetBaseDir = context.filesDir,
                         ),
                         outputFile = stagedFile,
                     ).getOrThrow()
@@ -390,7 +439,7 @@ class CertificateIssuanceRepository @Inject constructor(
                         doctorReviewConfirmed = doctorConfirmed,
                         wordingText = renderedWording,
                         paperSize = paperSize.id,
-                        pdfPath = finalFile.absolutePath,
+                        pdfPath = finalRelPath,
                         issuedAt = nowMillis,
                         updatedAt = nowMillis,
                     )
@@ -442,8 +491,11 @@ class CertificateIssuanceRepository @Inject constructor(
                 if (stagedFile.exists()) {
                     stagedFile.delete()
                 }
-                if (!committed && finalFile.exists()) {
-                    finalFile.delete()
+                if (!committed) {
+                    if (finalFile.exists()) {
+                        finalFile.delete()
+                    }
+                    stagedAssets.forEach { if (it.exists()) it.delete() }
                 }
             }
         }
@@ -542,7 +594,8 @@ class CertificateIssuanceRepository @Inject constructor(
 
         val preservedPath = entity.pdfPath
             ?: throw IllegalStateException("Preserved PDF path is missing.")
-        val preservedFile = File(preservedPath)
+        val preservedFile = InstituteMediaAssetManager.resolveAssetFile(context.filesDir, preservedPath)
+            ?: throw IllegalStateException("Preserved PDF path is invalid.")
         require(preservedFile.exists()) { "Preserved PDF file is missing from app storage." }
 
         if (status == CertificateLifecycleStatus.ISSUED) {
@@ -569,6 +622,7 @@ class CertificateIssuanceRepository @Inject constructor(
                 department = detail.department,
                 config = detail.config,
                 watermarkText = watermark,
+                assetBaseDir = context.filesDir,
             ),
             outputFile = exportFile,
         ).getOrThrow()
@@ -696,17 +750,34 @@ class CertificateIssuanceRepository @Inject constructor(
         const val MAX_EXTENSION_CHAIN_DEPTH = ExtensionChainVerifier.MAX_CHAIN_DEPTH
     }
 
-    private fun snapshotAssetFile(sourcePath: String?, targetDir: File, prefix: String): String? {
-        if (sourcePath.isNullOrBlank()) return null
-        val src = File(sourcePath)
-        if (!src.exists() || !src.isFile) return null
+    private fun snapshotAssetFile(
+        sourcePath: String?,
+        targetDir: File,
+        prefix: String,
+        assetLabel: String,
+        mandatory: Boolean,
+    ): Result<String?> {
+        if (sourcePath.isNullOrBlank()) return Result.success(null)
+        val src = InstituteMediaAssetManager.resolveAssetFile(context.filesDir, sourcePath)
+        if (src == null || !src.exists() || !src.isFile) {
+            return if (mandatory) {
+                Result.failure(IllegalStateException("Configured $assetLabel file is missing or unreadable."))
+            } else {
+                Result.success(null)
+            }
+        }
         targetDir.mkdirs()
         val ext = src.extension.ifBlank { "png" }
-        val dest = File(targetDir, "$prefix.$ext")
+        val fileName = "$prefix.$ext"
+        val dest = File(targetDir, fileName)
         return runCatching {
             src.copyTo(dest, overwrite = true)
-            dest.absolutePath
-        }.getOrNull()
+            "${InstituteMediaAssetManager.CERTIFICATE_ASSETS_DIR}/$fileName"
+        }.onFailure {
+            if (dest.exists()) dest.delete()
+        }.recoverCatching { err ->
+            throw IllegalStateException("Failed to snapshot $assetLabel file: ${err.message}", err)
+        }
     }
 
     private fun toIssuedDetail(entity: CertificateEntity): IssuedCertificateDetail? {

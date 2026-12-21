@@ -184,7 +184,12 @@ class OnboardingPersistenceTest {
         val existingInstId = db.instituteDao().upsert(
             InstituteEntity(
                 name = "Metro Hospital",
-                address = "45 Park Street, Kolkata",
+                address = "45 Park Street, Kolkata, West Bengal 700016, India",
+                streetAddressLine1 = "45 Park Street",
+                city = "Kolkata",
+                stateOrProvince = "West Bengal",
+                postalCode = "700016",
+                country = "India",
                 contactNumber = "9123456780",
             ),
         )
@@ -209,6 +214,7 @@ class OnboardingPersistenceTest {
 
         val assocResult = repo.associateDoctorWithSelectedInstitute(deptId)
         assertTrue(assocResult.isSuccess)
+        repo.saveNumberingStep(prefix = "MH", includeYear = true, resetAnnually = true)
 
         val state = repo.setupState.first()
         assertEquals(existingInstId, state.primaryInstitute?.id)
@@ -360,6 +366,7 @@ class OnboardingPersistenceTest {
 
         // Recover by associating without altering existing records or certificate snapshots
         assertTrue(repo.associateDoctorWithSelectedInstitute(null).isSuccess)
+        repo.saveNumberingStep(prefix = "CERTQ", includeYear = true, resetAnnually = true)
         val stateAfter = repo.setupState.first()
         assertTrue(stateAfter.hasActiveAssociation)
         assertTrue(stateAfter.isReadyToIssue)

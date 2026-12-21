@@ -1,5 +1,6 @@
 package com.certq.core.data.repository
 
+import android.content.Context
 import com.certq.core.data.local.dao.AuditHistoryDao
 import com.certq.core.data.local.dao.CertificateDao
 import com.certq.core.data.local.dao.DepartmentDao
@@ -14,6 +15,8 @@ import com.certq.core.data.preferences.OnboardingPreferencesDataStore
 import com.certq.core.domain.model.AddressFormatter
 import com.certq.core.domain.model.LetterheadDesign
 import com.certq.core.domain.validation.SetupValidators
+import com.certq.core.pdf.InstituteMediaAssetManager
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -70,6 +73,7 @@ class OrganizationRepository @Inject constructor(
     private val doctorDao: DoctorDao,
     private val certificateDao: CertificateDao,
     private val auditHistoryDao: AuditHistoryDao,
+    @ApplicationContext private val context: Context? = null,
 ) {
     val activeInstituteState: Flow<ActiveInstituteState> = combine(
         prefsDataStore.state,
@@ -174,6 +178,12 @@ class OrganizationRepository @Inject constructor(
         val resolvedState = stateOrProvince?.trim() ?: existing?.stateOrProvince ?: ""
         val resolvedPostal = postalCode?.trim() ?: existing?.postalCode ?: ""
         val resolvedCountry = country?.trim() ?: existing?.country ?: ""
+        val isStructuredEdit = streetAddressLine1 != null ||
+            streetAddressLine2 != null ||
+            city != null ||
+            stateOrProvince != null ||
+            postalCode != null ||
+            country != null
         val canonicalAddress = AddressFormatter.formatCanonical(
             streetAddressLine1 = resolvedLine1,
             streetAddressLine2 = resolvedLine2 ?: "",
@@ -181,7 +191,7 @@ class OrganizationRepository @Inject constructor(
             stateOrProvince = resolvedState,
             postalCode = resolvedPostal,
             country = resolvedCountry,
-            legacyFallback = address.ifBlank { existing?.address ?: "" },
+            legacyFallback = if (isStructuredEdit) address.trim() else address.ifBlank { existing?.address ?: "" },
         )
         val now = System.currentTimeMillis()
         val resolvedLetterheadId = LetterheadDesign.fromId(letterheadId).id
@@ -223,6 +233,18 @@ class OrganizationRepository @Inject constructor(
                 summary = "Saved institute ${entity.name}",
             ),
         )
+
+        if (existing != null &&
+            (existing.logoPath != entity.logoPath || existing.customHeaderPath != entity.customHeaderPath)
+        ) {
+            InstituteMediaAssetManager.cleanupUnreferencedAssetsSafely(
+                baseFilesDir = context?.filesDir,
+                institutes = instituteDao.getAllInstitutes(),
+                doctors = doctorDao.getAllDoctors(),
+                certificates = certificateDao.getAllCertificates(),
+            )
+        }
+
         return savedId
     }
 

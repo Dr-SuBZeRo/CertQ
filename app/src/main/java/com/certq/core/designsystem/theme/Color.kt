@@ -26,15 +26,17 @@ object CertQColors {
     val ClinicalAmber = Color(0xFF8A4B08)
     val SoftAmberContainer = Color(0xFFFEF6E6)
 
-    // Restrained Dark Surfaces & Semantic Tints
-    val DarkBackground = Color(0xFF0F1720)
-    val DarkSurface = Color(0xFF162330)
-    val DarkSurfaceVariant = Color(0xFF1D2D3E)
-    val DarkBorder = Color(0xFF2A3D50)
-    val DarkOnSurface = Color(0xFFE8EFF6)
-    val DarkMutedText = Color(0xFF9FB2C5) // >= 4.5:1 on DarkBackground & DarkSurface
-    val DarkInteractiveAccent = Color(0xFF5FB8D9)
-    val DarkPrimaryContainer = Color(0xFF173A5E)
+    // Clinical Bento Dark Slate Surfaces & Electric-Blue Accents
+    val DarkBackground = Color(0xFF0B131A)
+    val DarkAltBackground = Color(0xFF0F172A)
+    val DarkSurface = Color(0xFF131C26)
+    val DarkSurfaceVariant = Color(0xFF1E293B)
+    val DarkBorder = Color(0xFF233244)
+    val DarkOnSurface = Color(0xFFF8FAFC)
+    val DarkMutedText = Color(0xFF94A3B8) // >= 4.5:1 on DarkBackground & DarkSurface
+    val DarkInteractiveAccent = Color(0xFF38BDF8)
+    val DarkAltAccent = Color(0xFF0EA5E9)
+    val DarkPrimaryContainer = Color(0xFF16324F)
     val DarkWarningContainer = Color(0xFF2B2214)
     val DarkWarningText = Color(0xFFF2C97D)
     val DarkSuccessContainer = Color(0xFF132E27)

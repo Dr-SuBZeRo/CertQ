@@ -1,5 +1,6 @@
 package com.certq.core.data.repository
 
+import android.content.Context
 import com.certq.core.data.local.dao.AuditHistoryDao
 import com.certq.core.data.local.dao.CertificateDao
 import com.certq.core.data.local.dao.DepartmentDao
@@ -12,6 +13,8 @@ import com.certq.core.data.local.entity.DoctorInstituteAssociationEntity
 import com.certq.core.data.local.entity.InstituteEntity
 import com.certq.core.data.preferences.OnboardingPreferencesDataStore
 import com.certq.core.domain.model.SignatureMode
+import com.certq.core.pdf.InstituteMediaAssetManager
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -20,6 +23,12 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import javax.inject.Inject
 import javax.inject.Singleton
+
+sealed interface SignatureAssetUpdate {
+    data object PreserveExisting : SignatureAssetUpdate
+    data class Replace(val path: String) : SignatureAssetUpdate
+    data object Remove : SignatureAssetUpdate
+}
 
 sealed interface ActiveDoctorState {
     data object NoDoctors : ActiveDoctorState
@@ -62,6 +71,7 @@ class DoctorRepository @Inject constructor(
     private val departmentDao: DepartmentDao,
     private val certificateDao: CertificateDao,
     private val auditHistoryDao: AuditHistoryDao,
+    @ApplicationContext private val context: Context? = null,
 ) {
     val activeDoctorState: Flow<ActiveDoctorState> = combine(
         prefsDataStore.state,
@@ -157,11 +167,19 @@ class DoctorRepository @Inject constructor(
         signatureMode: SignatureMode,
         signatureAssetPath: String?,
         setAsActiveIfNone: Boolean = true,
+        signatureAssetUpdate: SignatureAssetUpdate = SignatureAssetUpdate.PreserveExisting,
     ): Long {
         val existing = existingId?.let { doctorDao.getById(it) }
         val now = System.currentTimeMillis()
         // Retain registrationNumber exactly as entered (trim surrounding whitespace only)
         val preservedRegNo = registrationNumber.trim()
+        val resolvedSignatureAssetPath = when (signatureAssetUpdate) {
+            SignatureAssetUpdate.PreserveExisting ->
+                signatureAssetPath?.trim()?.ifEmpty { null } ?: existing?.signatureAssetPath
+            is SignatureAssetUpdate.Replace ->
+                signatureAssetUpdate.path.trim().ifEmpty { null }
+            SignatureAssetUpdate.Remove -> null
+        }
         val entity = DoctorEntity(
             id = existing?.id ?: 0L,
             fullName = fullName.trim(),
@@ -176,7 +194,7 @@ class DoctorRepository @Inject constructor(
             email = email?.trim()?.ifEmpty { null },
             photoPath = photoPath?.trim()?.ifEmpty { null },
             signatureMode = signatureMode.name,
-            signatureAssetPath = signatureAssetPath?.trim()?.ifEmpty { null },
+            signatureAssetPath = resolvedSignatureAssetPath,
             isActive = existing?.isActive ?: true,
             isArchived = existing?.isArchived ?: false,
             createdAt = existing?.createdAt ?: now,
@@ -197,6 +215,18 @@ class DoctorRepository @Inject constructor(
                 summary = "Saved doctor ${entity.fullName}",
             ),
         )
+
+        if (existing != null &&
+            (existing.signatureAssetPath != entity.signatureAssetPath || existing.photoPath != entity.photoPath)
+        ) {
+            InstituteMediaAssetManager.cleanupUnreferencedAssetsSafely(
+                baseFilesDir = context?.filesDir,
+                institutes = instituteDao.getAllInstitutes(),
+                doctors = doctorDao.getAllDoctors(),
+                certificates = certificateDao.getAllCertificates(),
+            )
+        }
+
         return savedId
     }
 

@@ -9,6 +9,7 @@ import com.certq.core.data.repository.ActiveDoctorState
 import com.certq.core.data.repository.DeleteOutcome
 import com.certq.core.data.repository.DoctorDetailsData
 import com.certq.core.data.repository.DoctorRepository
+import com.certq.core.data.repository.SignatureAssetUpdate
 import com.certq.core.data.repository.OrganizationRepository
 import com.certq.core.data.repository.SwitchDoctorOutcome
 import com.certq.core.domain.model.SignatureMode
@@ -114,6 +115,7 @@ class DoctorViewModel @Inject constructor(
         photoPath: String?,
         signatureMode: SignatureMode,
         signatureAssetPath: String?,
+        signatureAssetUpdate: SignatureAssetUpdate = SignatureAssetUpdate.PreserveExisting,
     ) {
         val validation = SetupValidators.validateDoctor(
             fullName = fullName,
@@ -141,6 +143,7 @@ class DoctorViewModel @Inject constructor(
                 photoPath = photoPath,
                 signatureMode = signatureMode,
                 signatureAssetPath = signatureAssetPath,
+                signatureAssetUpdate = signatureAssetUpdate,
             )
             _events.emit(DoctorUiEvent.SavedAndNavigateBack)
         }

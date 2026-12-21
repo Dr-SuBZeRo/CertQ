@@ -23,6 +23,9 @@ interface InstituteDao {
     @Query("SELECT * FROM institutes WHERE isArchived = 0 ORDER BY name ASC")
     fun observeActiveInstitutes(): Flow<List<InstituteEntity>>
 
+    @Query("SELECT * FROM institutes")
+    suspend fun getAllInstitutes(): List<InstituteEntity>
+
     @Query(
         "SELECT * FROM institutes WHERE isArchived = 0 AND " +
             "(name LIKE '%' || :query || '%' OR address LIKE '%' || :query || '%' OR " +
@@ -112,6 +115,9 @@ interface DoctorDao {
     @Query("SELECT * FROM doctors WHERE isArchived = 0 ORDER BY fullName ASC")
     fun observeActiveDoctors(): Flow<List<DoctorEntity>>
 
+    @Query("SELECT * FROM doctors")
+    suspend fun getAllDoctors(): List<DoctorEntity>
+
     @Query(
         "SELECT * FROM doctors WHERE isArchived = 0 AND " +
             "(fullName LIKE '%' || :query || '%' OR qualification LIKE '%' || :query || '%' " +
@@ -163,6 +169,9 @@ interface DoctorDao {
 
     @Query("SELECT * FROM doctor_institute_associations WHERE doctorId = :doctorId AND instituteId = :instituteId LIMIT 1")
     suspend fun getAssociation(doctorId: Long, instituteId: Long): DoctorInstituteAssociationEntity?
+
+    @Query("SELECT * FROM doctor_institute_associations WHERE doctorId = :doctorId AND instituteId = :instituteId LIMIT 1")
+    fun observeAssociation(doctorId: Long, instituteId: Long): Flow<DoctorInstituteAssociationEntity?>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAssociation(association: DoctorInstituteAssociationEntity): Long
@@ -246,6 +255,9 @@ interface CertificateDao {
     @Query("SELECT * FROM certificates ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<CertificateEntity>>
 
+    @Query("SELECT * FROM certificates")
+    suspend fun getAllCertificates(): List<CertificateEntity>
+
     @Query(
         "SELECT * FROM certificates WHERE patientId = :patientId " +
             "ORDER BY COALESCE(issuedAt, updatedAt) DESC, id DESC",
@@ -305,6 +317,9 @@ interface CertificateTemplateDao {
 interface NumberingConfigDao {
     @Query("SELECT * FROM certificate_numbering_configs WHERE instituteId = :instituteId LIMIT 1")
     suspend fun getForInstitute(instituteId: Long): CertificateNumberingConfigEntity?
+
+    @Query("SELECT * FROM certificate_numbering_configs WHERE instituteId = :instituteId LIMIT 1")
+    fun observeForInstitute(instituteId: Long): Flow<CertificateNumberingConfigEntity?>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(config: CertificateNumberingConfigEntity): Long

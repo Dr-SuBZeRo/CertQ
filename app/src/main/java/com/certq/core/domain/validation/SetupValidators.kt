@@ -1,5 +1,7 @@
 package com.certq.core.domain.validation
 
+import com.certq.core.data.local.entity.CertificateNumberingConfigEntity
+
 data class DoctorValidationResult(
     val fullNameError: String? = null,
     val qualificationError: String? = null,
@@ -47,6 +49,19 @@ data class DepartmentValidationResult(
         get() = nameError == null
 }
 
+data class NumberingValidationResult(
+    val prefixError: String? = null,
+    val sequenceError: String? = null,
+    val yearError: String? = null,
+    val instituteError: String? = null,
+) {
+    val isValid: Boolean
+        get() = prefixError == null && sequenceError == null && yearError == null && instituteError == null
+
+    val firstErrorMessage: String?
+        get() = prefixError ?: sequenceError ?: yearError ?: instituteError
+}
+
 object SetupValidators {
     fun validateDoctor(
         fullName: String,
@@ -67,6 +82,66 @@ object SetupValidators {
             medicalCouncilError = if (medicalCouncil.trim().isEmpty()) "Medical council name is required." else null,
             registrationNumberError = if (registrationNumber.trim().isEmpty()) "Registration number is required." else null,
             emailError = emailError,
+        )
+    }
+
+    private val NUMBERING_PREFIX_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9/_-]{0,19}$")
+    const val MAX_SEQUENCE_NUMBER = 999_999_999L
+
+    fun validateNumberingInput(
+        prefix: String,
+        nextSequence: Long = 1L,
+        lastIssuedYear: Int? = null,
+        instituteId: Long? = null,
+        expectedInstituteId: Long? = null,
+    ): NumberingValidationResult {
+        val cleanPrefix = prefix.trim()
+        val prefixError = when {
+            cleanPrefix.isEmpty() -> "Please enter a certificate numbering prefix."
+            cleanPrefix.length > 20 -> "Prefix must be 20 characters or fewer."
+            !NUMBERING_PREFIX_REGEX.matches(cleanPrefix) ->
+                "Prefix may only contain letters, digits, '-', '_', or '/'."
+            else -> null
+        }
+        val sequenceError = if (nextSequence !in 1L..MAX_SEQUENCE_NUMBER) {
+            "Next sequence number must be between 1 and $MAX_SEQUENCE_NUMBER."
+        } else {
+            null
+        }
+        val yearError = if (lastIssuedYear != null && lastIssuedYear !in 2000..2100) {
+            "Last issued year must be between 2000 and 2100."
+        } else {
+            null
+        }
+        val instituteError = when {
+            instituteId != null && instituteId <= 0L -> "Numbering configuration must belong to a valid institute."
+            expectedInstituteId != null && instituteId != null && instituteId != expectedInstituteId ->
+                "Numbering configuration does not belong to the active institute."
+            else -> null
+        }
+        return NumberingValidationResult(
+            prefixError = prefixError,
+            sequenceError = sequenceError,
+            yearError = yearError,
+            instituteError = instituteError,
+        )
+    }
+
+    fun validateNumberingConfig(
+        config: CertificateNumberingConfigEntity?,
+        expectedInstituteId: Long,
+    ): NumberingValidationResult {
+        if (config == null) {
+            return NumberingValidationResult(
+                prefixError = "Configure certificate numbering for the institute before proceeding.",
+            )
+        }
+        return validateNumberingInput(
+            prefix = config.prefix,
+            nextSequence = config.nextSequence,
+            lastIssuedYear = config.lastIssuedYear,
+            instituteId = config.instituteId,
+            expectedInstituteId = expectedInstituteId,
         )
     }
 

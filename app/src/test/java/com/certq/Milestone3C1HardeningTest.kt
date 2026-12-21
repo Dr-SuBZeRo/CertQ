@@ -23,6 +23,7 @@ import com.certq.core.domain.model.HospitalAdmissionStatus
 import com.certq.core.domain.model.InstituteSnapshot
 import com.certq.core.domain.model.JobJoiningFitnessPayload
 import com.certq.core.domain.model.MedicalAttendancePayload
+import com.certq.core.pdf.InstituteMediaAssetManager
 import com.certq.core.domain.model.MedicalFitnessPayload
 import com.certq.core.domain.model.MedicalLeaveExtensionPayload
 import com.certq.core.domain.model.MedicalLeavePayload
@@ -365,10 +366,10 @@ class Milestone3C1HardeningTest {
         assertEquals("11 (eleven) days", cumFact)
 
         // Original PDF bytes remain untouched
-        val origPdf = File(issuedLeave.entity.pdfPath!!)
+        val origPdf = InstituteMediaAssetManager.resolveAssetFile(context.filesDir, issuedLeave.entity.pdfPath!!)!!
         assertTrue(origPdf.exists())
         val origBytes = origPdf.readBytes()
-        assertArrayEquals(origBytes, File(issuedLeave.entity.pdfPath!!).readBytes())
+        assertArrayEquals(origBytes, InstituteMediaAssetManager.resolveAssetFile(context.filesDir, issuedLeave.entity.pdfPath!!)!!.readBytes())
 
         // 4. Reject unrelated, draft, voided, and circular parents
         val fitnessDraft = draftRepo.createDraft(CertificateType.MEDICAL_FITNESS, patientId, docId, instId, null).getOrThrow()

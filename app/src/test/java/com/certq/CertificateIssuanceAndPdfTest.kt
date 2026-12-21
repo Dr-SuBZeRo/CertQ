@@ -33,6 +33,7 @@ import com.certq.core.domain.model.TravelFitnessPayload
 import com.certq.core.domain.validation.CertificateValidator
 import com.certq.core.pdf.CertificatePdfGenerator
 import com.certq.core.pdf.CertificatePrintAndShareHelper
+import com.certq.core.pdf.InstituteMediaAssetManager
 import com.certq.core.pdf.PdfDocumentWriter
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -216,7 +217,7 @@ class CertificateIssuanceAndPdfTest {
         assertEquals(CertificateLifecycleStatus.ISSUED, issued.status)
         assertTrue(issued.entity.certificateNumber!!.startsWith("CERTQ-"))
         assertTrue(issued.entity.certificateNumber!!.endsWith("-00001"))
-        val pdfFile = File(issued.entity.pdfPath!!)
+        val pdfFile = InstituteMediaAssetManager.resolveAssetFile(context.filesDir, issued.entity.pdfPath!!)!!
         assertTrue(pdfFile.exists() && pdfFile.length() > 0L)
         assertFalse(issued.wordingText.contains("{{"))
     }
@@ -286,7 +287,7 @@ class CertificateIssuanceAndPdfTest {
         draftRepo.saveDraftContent(draftId, GeneralMedicalPayload("2026-12-17", "Visa", "Fit"), true)
         val issued = issuanceRepo.issueDraft(draftId, PdfPaperSize.A4, "Bengaluru", null, true).getOrThrow()
         val originalNumber = issued.entity.certificateNumber!!
-        val originalPdfBytes = File(issued.entity.pdfPath!!).readBytes()
+        val originalPdfBytes = InstituteMediaAssetManager.resolveAssetFile(context.filesDir, issued.entity.pdfPath!!)!!.readBytes()
 
         // Edit patient and doctor profiles after issuance
         patientRepo.savePatient(
@@ -304,7 +305,7 @@ class CertificateIssuanceAndPdfTest {
 
         val reloaded = db.certificateDao().getById(draftId)!!
         assertEquals(originalNumber, reloaded.certificateNumber)
-        assertArrayEquals(originalPdfBytes, File(reloaded.pdfPath!!).readBytes())
+        assertArrayEquals(originalPdfBytes, InstituteMediaAssetManager.resolveAssetFile(context.filesDir, reloaded.pdfPath!!)!!.readBytes())
 
         // Draft deletion is blocked for issued certificates
         assertEquals(DraftDeleteOutcome.BlockedIssuedRecord, draftRepo.deleteDraftSafely(draftId))
@@ -315,13 +316,13 @@ class CertificateIssuanceAndPdfTest {
         val voided = db.certificateDao().getById(draftId)!!
         assertEquals("VOIDED", voided.status)
         assertEquals(originalNumber, voided.certificateNumber)
-        assertArrayEquals(originalPdfBytes, File(voided.pdfPath!!).readBytes())
+        assertArrayEquals(originalPdfBytes, InstituteMediaAssetManager.resolveAssetFile(context.filesDir, voided.pdfPath!!)!!.readBytes())
 
         // Exported voided copy gets watermarked file in cache without altering original PDF bytes
         val exportedVoidPdf = issuanceRepo.preparePdfForDisplayOrExport(draftId).getOrThrow()
         assertNotEquals(voided.pdfPath, exportedVoidPdf.absolutePath)
         assertTrue(exportedVoidPdf.exists() && exportedVoidPdf.length() > 0L)
-        assertArrayEquals(originalPdfBytes, File(voided.pdfPath!!).readBytes())
+        assertArrayEquals(originalPdfBytes, InstituteMediaAssetManager.resolveAssetFile(context.filesDir, voided.pdfPath!!)!!.readBytes())
 
         // Replacement creates linked draft and issues with new number
         val repDraftId = issuanceRepo.createReplacementDraft(draftId, "Corrected certificate").getOrThrow()
@@ -356,7 +357,7 @@ class CertificateIssuanceAndPdfTest {
                 doctorConfirmed = true,
             ).getOrThrow()
 
-            val pdfFile = File(issued.entity.pdfPath!!)
+            val pdfFile = InstituteMediaAssetManager.resolveAssetFile(context.filesDir, issued.entity.pdfPath!!)!!
             assertTrue(pdfFile.exists() && pdfFile.length() > 0L)
             val pdfContent = pdfFile.readText()
             assertTrue(pdfContent.contains("${size.widthPt}x${size.heightPt}"))
@@ -403,7 +404,7 @@ class CertificateIssuanceAndPdfTest {
             assertFalse(issued.wordingText.contains("Additional Remarks:"))
             assertFalse(issued.wordingText.contains("suffering from"))
             assertTrue(issued.wordingText.startsWith("This is to certify that"))
-            val pdfFile = File(issued.entity.pdfPath!!)
+            val pdfFile = InstituteMediaAssetManager.resolveAssetFile(context.filesDir, issued.entity.pdfPath!!)!!
             assertTrue(pdfFile.exists() && pdfFile.length() > 0L)
             val pdfText = pdfFile.readText()
             assertEquals("Dr. Asha Rao", issued.doctor.fullName)

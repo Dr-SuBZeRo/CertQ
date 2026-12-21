@@ -4,6 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import com.certq.core.data.local.entity.CertificateEntity
+import com.certq.core.data.local.entity.DoctorEntity
+import com.certq.core.data.local.entity.InstituteEntity
+import com.certq.core.domain.model.DoctorSnapshot
+import com.certq.core.domain.model.InstituteSnapshot
+import com.certq.core.domain.model.IssuanceConfigSnapshot
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -19,6 +25,8 @@ enum class InstituteAssetKind(
 }
 
 object InstituteMediaAssetManager {
+    const val INSTITUTE_ASSETS_DIR = "institute_assets"
+    const val CERTIFICATE_ASSETS_DIR = "certificates/assets"
     const val MAX_INPUT_BYTES = 5 * 1024 * 1024 // 5 MB
     const val MAX_DIMENSION_PX = 4096
     const val MIN_DIMENSION_PX = 32
@@ -80,20 +88,135 @@ object InstituteMediaAssetManager {
         val scaled = scaleToFit(decoded, kind.maxWidthPx, kind.maxHeightPx)
         if (scaled !== decoded) decoded.recycle()
 
-        val dir = File(context.filesDir, "institute_assets").apply { mkdirs() }
+        val dir = File(context.filesDir, INSTITUTE_ASSETS_DIR).apply { mkdirs() }
         val ext = if (isPng) "png" else "jpg"
-        val target = File(dir, "${kind.filePrefix}_${UUID.randomUUID()}.$ext")
+        val fileName = "${kind.filePrefix}_${UUID.randomUUID()}.$ext"
+        val staged = File(dir, "$fileName.tmp")
+        val target = File(dir, fileName)
         try {
             // Re-encoding strips all EXIF/metadata from the original image.
-            target.outputStream().use { out ->
+            staged.outputStream().use { out ->
                 val format = if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
                 val ok = scaled.compress(format, 92, out)
                 check(ok) { "Failed to write processed image." }
             }
+            if (!staged.renameTo(target)) {
+                staged.copyTo(target, overwrite = true)
+                staged.delete()
+            }
+        } catch (t: Throwable) {
+            if (staged.exists()) staged.delete()
+            if (target.exists()) target.delete()
+            throw t
         } finally {
             scaled.recycle()
         }
-        target.absolutePath
+        "$INSTITUTE_ASSETS_DIR/$fileName"
+    }
+
+    /**
+     * Resolves a stored relative asset path (or legacy absolute path inside [baseFilesDir])
+     * with path-traversal protection.
+     */
+    fun resolveAssetFile(baseFilesDir: File?, storedPath: String?): File? {
+        val raw = storedPath?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (raw.indexOf('\u0000') >= 0) return null
+        val candidate = File(raw)
+        if (candidate.isAbsolute) {
+            if (baseFilesDir == null) return candidate
+            val baseCanonical = runCatching { baseFilesDir.canonicalFile }.getOrNull() ?: return null
+            val targetCanonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+            val basePrefix = baseCanonical.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+            return if (targetCanonical.path.startsWith(basePrefix)) targetCanonical else null
+        }
+        if (baseFilesDir == null) return null
+        val normalized = raw.replace('\\', '/')
+        if (normalized.startsWith("/") || normalized.split('/').any { it == ".." || it.isEmpty() }) {
+            return null
+        }
+        val baseCanonical = runCatching { baseFilesDir.canonicalFile }.getOrNull() ?: return null
+        val targetCanonical = runCatching { File(baseCanonical, normalized).canonicalFile }.getOrNull() ?: return null
+        val basePrefix = baseCanonical.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+        return if (targetCanonical.path.startsWith(basePrefix)) targetCanonical else null
+    }
+
+    /**
+     * Deletes unreferenced files in [INSTITUTE_ASSETS_DIR] only after verifying they are not
+     * referenced by any active/archived institute or historical certificate snapshot.
+     */
+    fun deleteOrphanAssetsIfUnreferenced(
+        baseFilesDir: File,
+        referencedPaths: Set<String>,
+    ): Int {
+        val assetsDir = File(baseFilesDir, INSTITUTE_ASSETS_DIR)
+        if (!assetsDir.exists() || !assetsDir.isDirectory) return 0
+        val resolvedReferenced = referencedPaths
+            .mapNotNull { resolveAssetFile(baseFilesDir, it)?.canonicalPath }
+            .toSet()
+        var deleted = 0
+        assetsDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.canonicalPath !in resolvedReferenced) {
+                if (file.delete()) deleted++
+            }
+        }
+        return deleted
+    }
+
+    /**
+     * Collects all asset paths referenced by active/archived institutes, active/archived doctors,
+     * and historical certificate snapshots (draft, issued, voided, replaced).
+     */
+    fun collectReferencedAssetPaths(
+        institutes: List<InstituteEntity>,
+        doctors: List<DoctorEntity>,
+        certificates: List<CertificateEntity>,
+    ): Set<String> {
+        val refs = LinkedHashSet<String>()
+        institutes.forEach { inst ->
+            inst.logoPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
+            inst.customHeaderPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
+        }
+        doctors.forEach { doc ->
+            doc.photoPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
+            doc.signatureAssetPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
+        }
+        certificates.forEach { cert ->
+            InstituteSnapshot.fromJson(cert.instituteSnapshotJson)?.let { snap ->
+                snap.logoPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
+                snap.customHeaderPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
+            }
+            DoctorSnapshot.fromJson(cert.doctorSnapshotJson)?.let { snap ->
+                snap.signatureAssetPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
+            }
+            IssuanceConfigSnapshot.fromJson(cert.configSnapshotJson)?.let { snap ->
+                snap.signatureAssetSnapshotPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
+                snap.logoAssetSnapshotPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
+                snap.headerAssetSnapshotPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
+            }
+        }
+        return refs
+    }
+
+    /**
+     * Safely deletes genuinely unreferenced files in [INSTITUTE_ASSETS_DIR] without ever
+     * touching certificate snapshot directories or failing the calling save operation.
+     */
+    fun cleanupUnreferencedAssetsSafely(
+        baseFilesDir: File?,
+        institutes: List<InstituteEntity>,
+        doctors: List<DoctorEntity>,
+        certificates: List<CertificateEntity>,
+    ): Int {
+        if (baseFilesDir == null) return 0
+        return runCatching {
+            val referenced = collectReferencedAssetPaths(institutes, doctors, certificates)
+            deleteOrphanAssetsIfUnreferenced(baseFilesDir, referenced)
+        }.getOrDefault(0)
+    }
+
+    fun decodeThumbnail(context: Context, path: String?, maxDim: Int = 240): Bitmap? {
+        val resolved = resolveAssetFile(context.filesDir, path) ?: return null
+        return decodeThumbnail(resolved.absolutePath, maxDim)
     }
 
     fun decodeThumbnail(path: String?, maxDim: Int = 240): Bitmap? {

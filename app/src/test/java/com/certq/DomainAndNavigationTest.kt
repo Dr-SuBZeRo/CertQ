@@ -1,6 +1,6 @@
 package com.certq
 
-import com.certq.core.designsystem.component.TopLevelDestination
+import com.certq.core.designsystem.component.GlobalNavDestination
 import com.certq.core.domain.model.CertificateType
 import com.certq.core.domain.model.OnboardingStep
 import org.junit.Assert.assertEquals
@@ -15,10 +15,19 @@ class DomainAndNavigationTest {
     }
 
     @Test
-    fun `five floating island destinations are defined`() {
+    fun `eight global navigation destinations are defined`() {
         assertEquals(
-            listOf("Home", "Patients", "New Certificate", "History", "More"),
-            TopLevelDestination.entries.map { it.label },
+            listOf(
+                "Home",
+                "Patient",
+                "New Certificate",
+                "Certificate History",
+                "Institute",
+                "Doctor",
+                "Department",
+                "Settings",
+            ),
+            GlobalNavDestination.entries.map { it.label },
         )
     }
 

@@ -2,6 +2,7 @@ package com.certq.feature.onboarding
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.certq.core.data.preferences.AppThemeMode
 import com.certq.core.data.repository.SaveDepartmentOutcome
 import com.certq.core.data.repository.SetupRepositoryImpl
 import com.certq.core.data.repository.SetupSummaryState
@@ -180,10 +181,29 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
+    fun startFreshOnboarding(onStarted: () -> Unit) {
+        viewModelScope.launch {
+            repository.startFreshOnboardingContext()
+            onStarted()
+        }
+    }
+
     fun exploreAppFirst(onNavigateMain: () -> Unit) {
         viewModelScope.launch {
             repository.exploreBeforeFinishingSetup()
             onNavigateMain()
+        }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            repository.setThemeMode(mode)
+        }
+    }
+
+    fun setDynamicColorEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setDynamicColorEnabled(enabled)
         }
     }
 
@@ -464,18 +484,18 @@ class OnboardingViewModel @Inject constructor(
         _signatureSaveSucceeded.value = false
         _isSavingSignature.value = true
         viewModelScope.launch {
-            runCatching {
-                repository.saveSignatureStep(mode)
-                repository.setCurrentStep(OnboardingStep.NUMBERING_CONFIG)
-            }.onSuccess {
-                _isSavingSignature.value = false
-                _signatureSaveSucceeded.value = true
-                onSuccess()
-            }.onFailure {
-                _isSavingSignature.value = false
-                _signatureSaveSucceeded.value = false
-                _signatureSaveError.value = "Unable to save your signature preference. Please try again."
-            }
+            repository.saveSignatureStep(mode)
+                .onSuccess {
+                    repository.setCurrentStep(OnboardingStep.NUMBERING_CONFIG)
+                    _isSavingSignature.value = false
+                    _signatureSaveSucceeded.value = true
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _isSavingSignature.value = false
+                    _signatureSaveSucceeded.value = false
+                    _signatureSaveError.value = err.message ?: "Unable to save your signature preference. Please try again."
+                }
         }
     }
 
@@ -487,26 +507,29 @@ class OnboardingViewModel @Inject constructor(
     ) {
         if (_isSavingNumbering.value) return
         val cleanPrefix = prefix.trim()
-        if (cleanPrefix.isEmpty()) {
-            _numberingSaveError.value = "Please enter a certificate numbering prefix before continuing."
+        val validation = SetupValidators.validateNumberingInput(prefix = cleanPrefix)
+        if (!validation.isValid) {
+            _numberingSaveError.value = validation.firstErrorMessage
+                ?: "Please enter a valid certificate numbering prefix before continuing."
             return
         }
         _numberingSaveError.value = null
         _numberingSaveSucceeded.value = false
         _isSavingNumbering.value = true
         viewModelScope.launch {
-            runCatching {
-                repository.saveNumberingStep(cleanPrefix, includeYear, resetAnnually)
-                repository.setCurrentStep(OnboardingStep.SECURITY_PREFERENCES)
-            }.onSuccess {
-                _isSavingNumbering.value = false
-                _numberingSaveSucceeded.value = true
-                onSuccess()
-            }.onFailure {
-                _isSavingNumbering.value = false
-                _numberingSaveSucceeded.value = false
-                _numberingSaveError.value = "Unable to save certificate numbering preferences. Please try again."
-            }
+            repository.saveNumberingStep(cleanPrefix, includeYear, resetAnnually)
+                .onSuccess {
+                    repository.setCurrentStep(OnboardingStep.SECURITY_PREFERENCES)
+                    _isSavingNumbering.value = false
+                    _numberingSaveSucceeded.value = true
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _isSavingNumbering.value = false
+                    _numberingSaveSucceeded.value = false
+                    _numberingSaveError.value = err.message
+                        ?: "Unable to save certificate numbering preferences. Please try again."
+                }
         }
     }
 

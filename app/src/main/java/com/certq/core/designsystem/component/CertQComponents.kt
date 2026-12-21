@@ -92,7 +92,7 @@ fun CertQCard(
             shape = MaterialTheme.shapes.medium,
             color = containerColor,
             contentColor = contentColor,
-            shadowElevation = CertQElevation.none,
+            shadowElevation = CertQElevation.subtle,
             border = BorderStroke(0.8.dp, borderColor),
         ) {
             Column(
@@ -107,7 +107,7 @@ fun CertQCard(
             shape = MaterialTheme.shapes.medium,
             color = containerColor,
             contentColor = contentColor,
-            shadowElevation = CertQElevation.none,
+            shadowElevation = CertQElevation.subtle,
             border = BorderStroke(0.8.dp, borderColor),
         ) {
             Column(

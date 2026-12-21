@@ -1,5 +1,6 @@
 package com.certq.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -13,9 +14,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -25,12 +32,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.certq.core.data.repository.ActiveInstituteState
 import com.certq.core.data.repository.SetupSummaryState
 import com.certq.core.designsystem.component.CertQProgressIndicator
-import com.certq.core.designsystem.component.FloatingIslandNavBar
-import com.certq.core.designsystem.component.TopLevelDestination
+import com.certq.core.designsystem.component.CertQRoutes
+import com.certq.core.designsystem.component.FloatingQLauncher
+import com.certq.core.designsystem.component.GlobalNavDestination
+import com.certq.core.designsystem.component.GlobalNavigationOverlay
+import com.certq.core.designsystem.theme.CertQTheme
 import com.certq.core.designsystem.theme.rememberReducedMotionEnabled
 import com.certq.core.domain.model.OnboardingStep
+import com.certq.core.security.SecureScreenPolicy
 import com.certq.feature.main.HistoryScreen
 import com.certq.feature.certificates.CertificateDetailScreen
 import com.certq.feature.certificates.CertificateDraftFormScreen
@@ -93,6 +105,9 @@ fun CertQNavHost(
     val setupState by viewModel.setupState.collectAsStateWithLifecycle()
     val activeInstituteState by orgViewModel.activeInstituteState.collectAsStateWithLifecycle()
     val activeDoctorState by doctorViewModel.activeDoctorState.collectAsStateWithLifecycle()
+    val issuedHistory by certificateHistoryViewModel.issuedHistory.collectAsStateWithLifecycle()
+    val drafts by certificateDraftViewModel.drafts.collectAsStateWithLifecycle()
+    val activePatients by certificateDraftViewModel.activePatients.collectAsStateWithLifecycle()
     val doctorErrors by viewModel.doctorErrors.collectAsStateWithLifecycle()
     val instituteErrors by viewModel.instituteErrors.collectAsStateWithLifecycle()
     val associationError by viewModel.associationError.collectAsStateWithLifecycle()
@@ -107,7 +122,7 @@ fun CertQNavHost(
     }
 
     val startDestination = if (state.prefs.onboardingCompleted || state.prefs.hasEnteredApp) {
-        TopLevelDestination.HOME.route
+        CertQRoutes.HOME
     } else {
         state.prefs.currentStep.route
     }
@@ -115,7 +130,16 @@ fun CertQNavHost(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val currentTopLevel = TopLevelDestination.entries.firstOrNull { it.route == currentRoute }
+    val context = LocalContext.current
+    DisposableEffect(currentRoute, context) {
+        SecureScreenPolicy.applyForRoute(context, currentRoute)
+        onDispose {
+            if (SecureScreenPolicy.shouldEnableFlagSecure(currentRoute)) {
+                SecureScreenPolicy.applyForRoute(context, null)
+            }
+        }
+    }
+    var isGlobalNavExpanded by rememberSaveable { mutableStateOf(false) }
     val reducedMotion = rememberReducedMotionEnabled()
     val isClinicalSlateRoute =
         currentRoute == OnboardingStep.WELCOME.route ||
@@ -125,38 +149,37 @@ fun CertQNavHost(
             currentRoute == OnboardingStep.NUMBERING_CONFIG.route ||
             currentRoute == OnboardingStep.SECURITY_PREFERENCES.route ||
             currentRoute == OnboardingStep.REVIEW.route
+    val showGlobalQLauncher = currentRoute != null && !isClinicalSlateRoute
+
+    LaunchedEffect(currentRoute) {
+        if (!showGlobalQLauncher) {
+            isGlobalNavExpanded = false
+        }
+    }
+    BackHandler(enabled = isGlobalNavExpanded) {
+        isGlobalNavExpanded = false
+    }
 
     val navigateToResumeSetup: () -> Unit = {
         navController.navigate(resolveResumeSetupRoute(state))
     }
 
-    Scaffold(
-        containerColor = if (isClinicalSlateRoute) {
-            ClinicalSlateTokens.BaseCanvas
-        } else {
-            MaterialTheme.colorScheme.background
-        },
-        bottomBar = {
-            if (currentTopLevel != null) {
-                FloatingIslandNavBar(
-                    currentDestination = currentTopLevel,
-                    onNavigate = { destination ->
-                        navController.navigate(destination.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                )
-            }
-        },
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = startDestination,
-        ) {
+    CertQTheme(
+        themeMode = state.prefs.themeMode,
+        dynamicColor = state.prefs.dynamicColorEnabled,
+    ) {
+        Scaffold(
+            containerColor = if (isClinicalSlateRoute) {
+                ClinicalSlateTokens.BaseCanvas
+            } else {
+                MaterialTheme.colorScheme.background
+            },
+        ) { innerPadding ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                NavHost(
+                    navController = navController,
+                    startDestination = startDestination,
+                ) {
             composable(
                 route = OnboardingStep.WELCOME.route,
                 exitTransition = {
@@ -189,12 +212,13 @@ fun CertQNavHost(
             ) {
                 WelcomeScreen(
                     onGetStarted = {
-                        viewModel.setCurrentStep(OnboardingStep.INSTITUTE_PROFILE)
-                        navController.navigate(OnboardingStep.INSTITUTE_PROFILE.route)
+                        viewModel.startFreshOnboarding {
+                            navController.navigate(OnboardingStep.INSTITUTE_PROFILE.route)
+                        }
                     },
                     onExploreFirst = {
                         viewModel.exploreAppFirst {
-                            navController.navigate(TopLevelDestination.HOME.route) {
+                            navController.navigate(CertQRoutes.HOME) {
                                 popUpTo(OnboardingStep.WELCOME.route) { inclusive = true }
                             }
                         }
@@ -516,7 +540,7 @@ fun CertQNavHost(
                     },
                     onFinish = {
                         viewModel.finishSetup {
-                            navController.navigate(TopLevelDestination.HOME.route) {
+                            navController.navigate(CertQRoutes.HOME) {
                                 popUpTo(0) { inclusive = true }
                             }
                         }
@@ -524,47 +548,65 @@ fun CertQNavHost(
                 )
             }
 
-            composable(TopLevelDestination.HOME.route) {
+            composable(CertQRoutes.HOME) {
                 HomeScreen(
                     setupState = state,
                     activeInstituteState = activeInstituteState,
                     activeDoctorState = activeDoctorState,
+                    issuedHistory = issuedHistory,
+                    drafts = drafts,
+                    activePatientsCount = activePatients.size,
                     onResumeSetup = navigateToResumeSetup,
                     onManageInstitutes = { navController.navigate("organization/institutes") },
                     onManageDoctors = { navController.navigate("doctors/list") },
+                    onOpenPatientRegistration = {
+                        navController.navigate(CertQRoutes.PATIENT_REGISTRATION)
+                    },
                     onOpenNewCertificate = {
-                        navController.navigate(TopLevelDestination.NEW_CERTIFICATE.route) {
+                        certificateDraftViewModel.selectCertificateType(null)
+                        navController.navigate(CertQRoutes.NEW_CERTIFICATE) {
                             launchSingleTop = true
                         }
+                    },
+                    onOpenHistory = {
+                        navController.navigate(CertQRoutes.HISTORY) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenCertificateDetail = { certId ->
+                        navController.navigate("certificates/detail/$certId")
+                    },
+                    onOpenDrafts = {
+                        navController.navigate("certificates/drafts")
                     },
                     contentPadding = innerPadding,
                 )
             }
 
-            composable(TopLevelDestination.PATIENTS.route) {
+            composable(CertQRoutes.PATIENTS) {
                 PatientListScreen(
                     viewModel = patientViewModel,
-                    onAddPatient = { navController.navigate("patients/edit") },
+                    onAddPatient = { navController.navigate(CertQRoutes.PATIENT_REGISTRATION) },
                     onOpenDetails = { patientId -> navController.navigate("patients/details/$patientId") },
                     contentPadding = innerPadding,
                 )
             }
 
-            composable(TopLevelDestination.NEW_CERTIFICATE.route) {
+            composable(CertQRoutes.NEW_CERTIFICATE) {
                 NewCertificateWorkflowScreen(
                     viewModel = certificateDraftViewModel,
                     activeInstituteState = activeInstituteState,
                     activeDoctorState = activeDoctorState,
                     onManageInstitutes = { navController.navigate("organization/institutes") },
                     onManageDoctors = { navController.navigate("doctors/list") },
-                    onRegisterNewPatient = { navController.navigate("patients/edit") },
+                    onRegisterNewPatient = { navController.navigate(CertQRoutes.PATIENT_REGISTRATION) },
                     onOpenDraftForm = { draftId -> navController.navigate("certificates/draft/$draftId") },
                     onOpenDraftList = { navController.navigate("certificates/drafts") },
                     contentPadding = innerPadding,
                 )
             }
 
-            composable(TopLevelDestination.HISTORY.route) {
+            composable(CertQRoutes.HISTORY) {
                 CertificateHistoryScreen(
                     viewModel = certificateHistoryViewModel,
                     onOpenDetail = { certId -> navController.navigate("certificates/detail/$certId") },
@@ -573,15 +615,17 @@ fun CertQNavHost(
                 )
             }
 
-            composable(TopLevelDestination.MORE.route) {
+            composable(CertQRoutes.MORE) {
                 MoreScreen(
                     setupState = state,
                     activeInstituteState = activeInstituteState,
                     activeDoctorState = activeDoctorState,
                     onResumeSetup = navigateToResumeSetup,
-                    onManageInstitutes = { navController.navigate("organization/institutes") },
-                    onManageDepartments = { instId -> navController.navigate("organization/departments/$instId") },
-                    onManageDoctors = { navController.navigate("doctors/list") },
+                    onManageInstitutes = { navController.navigate(CertQRoutes.INSTITUTES) },
+                    onManageDepartments = { instId -> navController.navigate("${CertQRoutes.DEPARTMENTS_BASE}/$instId") },
+                    onManageDoctors = { navController.navigate(CertQRoutes.DOCTORS) },
+                    onSelectThemeMode = viewModel::setThemeMode,
+                    onToggleDynamicColor = viewModel::setDynamicColorEnabled,
                     contentPadding = innerPadding,
                 )
             }
@@ -789,12 +833,12 @@ fun CertQNavHost(
                     },
                     onOpenDraftList = {
                         navController.navigate("certificates/drafts") {
-                            popUpTo(TopLevelDestination.NEW_CERTIFICATE.route) { inclusive = false }
+                            popUpTo(CertQRoutes.NEW_CERTIFICATE) { inclusive = false }
                         }
                     },
                     onIssued = { issuedId ->
                         navController.navigate("certificates/detail/$issuedId") {
-                            popUpTo(TopLevelDestination.NEW_CERTIFICATE.route) { inclusive = false }
+                            popUpTo(CertQRoutes.NEW_CERTIFICATE) { inclusive = false }
                         }
                     },
                 )
@@ -814,5 +858,39 @@ fun CertQNavHost(
                 )
             }
         }
+
+            if (showGlobalQLauncher) {
+                GlobalNavigationOverlay(
+                    visible = isGlobalNavExpanded,
+                    currentRoute = currentRoute,
+                    onDismiss = { isGlobalNavExpanded = false },
+                    onSelectDestination = { destination ->
+                        isGlobalNavExpanded = false
+                        val targetRoute = when (destination) {
+                            GlobalNavDestination.DEPARTMENT -> {
+                                val inst = (activeInstituteState as? ActiveInstituteState.Active)?.institute
+                                if (inst != null) "${CertQRoutes.DEPARTMENTS_BASE}/${inst.id}" else CertQRoutes.INSTITUTES
+                            }
+                            else -> destination.route
+                        }
+                        if (currentRoute != targetRoute) {
+                            navController.navigate(targetRoute) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    },
+                )
+                FloatingQLauncher(
+                    expanded = isGlobalNavExpanded,
+                    visible = true,
+                    onToggle = { isGlobalNavExpanded = !isGlobalNavExpanded },
+                )
+            }
+        }
+    }
     }
 }

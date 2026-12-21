@@ -1,5 +1,6 @@
 package com.certq.core.pdf
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -92,10 +93,11 @@ object CertificatePrintAndShareHelper {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(shareIntent, "Share Certificate PDF")
-        if (shareIntent.resolveActivity(context.packageManager) == null) {
+        try {
+            context.startActivity(chooser)
+        } catch (_: ActivityNotFoundException) {
             error("No compatible application is available to share PDF files.")
         }
-        context.startActivity(chooser)
     }
 
     fun openPdfPreview(
@@ -108,9 +110,10 @@ object CertificatePrintAndShareHelper {
             setDataAndType(uri, "application/pdf")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        if (viewIntent.resolveActivity(context.packageManager) == null) {
+        try {
+            context.startActivity(viewIntent)
+        } catch (_: ActivityNotFoundException) {
             error("No PDF viewer application is available on this device.")
         }
-        context.startActivity(viewIntent)
     }
 }

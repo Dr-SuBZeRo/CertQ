@@ -18,6 +18,12 @@ import javax.inject.Singleton
 
 private val Context.certqDataStore: DataStore<Preferences> by preferencesDataStore(name = "certq_onboarding_prefs")
 
+enum class AppThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
 /**
  * Stores onboarding navigation state and application-level preferences only.
  * Doctor, institute, and numbering records are stored authoritatively in Room.
@@ -28,10 +34,15 @@ data class OnboardingPreferencesState(
     val hasEnteredApp: Boolean = false,
     val activeInstituteId: Long? = null,
     val activeDoctorId: Long? = null,
+    val registrationContextId: String? = null,
+    val contextInstituteId: Long? = null,
+    val contextDoctorId: Long? = null,
     val signatureMode: SignatureMode = SignatureMode.MANUAL_PRINT_AND_SIGN,
     val appLockPreferred: Boolean = false,
     val biometricPreferred: Boolean = false,
     val backupAcknowledged: Boolean = false,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val dynamicColorEnabled: Boolean = false,
 )
 
 @Singleton
@@ -44,10 +55,15 @@ class OnboardingPreferencesDataStore @Inject constructor(
         val HAS_ENTERED_APP = booleanPreferencesKey("has_entered_app")
         val ACTIVE_INSTITUTE_ID = longPreferencesKey("active_institute_id")
         val ACTIVE_DOCTOR_ID = longPreferencesKey("active_doctor_id")
+        val REGISTRATION_CONTEXT_ID = stringPreferencesKey("registration_context_id")
+        val CONTEXT_INSTITUTE_ID = longPreferencesKey("context_institute_id")
+        val CONTEXT_DOCTOR_ID = longPreferencesKey("context_doctor_id")
         val SIGNATURE_MODE = stringPreferencesKey("signature_mode")
         val APP_LOCK_PREFERRED = booleanPreferencesKey("app_lock_preferred")
         val BIOMETRIC_PREFERRED = booleanPreferencesKey("biometric_preferred")
         val BACKUP_ACKNOWLEDGED = booleanPreferencesKey("backup_acknowledged")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DYNAMIC_COLOR_ENABLED = booleanPreferencesKey("dynamic_color_enabled")
     }
 
     val state: Flow<OnboardingPreferencesState> = context.certqDataStore.data.map { prefs ->
@@ -66,10 +82,16 @@ class OnboardingPreferencesDataStore @Inject constructor(
             hasEnteredApp = prefs[Keys.HAS_ENTERED_APP] ?: false,
             activeInstituteId = prefs[Keys.ACTIVE_INSTITUTE_ID],
             activeDoctorId = prefs[Keys.ACTIVE_DOCTOR_ID],
+            registrationContextId = prefs[Keys.REGISTRATION_CONTEXT_ID],
+            contextInstituteId = prefs[Keys.CONTEXT_INSTITUTE_ID],
+            contextDoctorId = prefs[Keys.CONTEXT_DOCTOR_ID],
             signatureMode = sigMode,
             appLockPreferred = prefs[Keys.APP_LOCK_PREFERRED] ?: false,
             biometricPreferred = prefs[Keys.BIOMETRIC_PREFERRED] ?: false,
             backupAcknowledged = prefs[Keys.BACKUP_ACKNOWLEDGED] ?: false,
+            themeMode = AppThemeMode.entries.firstOrNull { it.name == prefs[Keys.THEME_MODE] }
+                ?: AppThemeMode.SYSTEM,
+            dynamicColorEnabled = prefs[Keys.DYNAMIC_COLOR_ENABLED] ?: false,
         )
     }
 
@@ -101,6 +123,36 @@ class OnboardingPreferencesDataStore @Inject constructor(
         }
     }
 
+    suspend fun startFreshOnboardingContext(contextId: String) {
+        context.certqDataStore.edit { prefs ->
+            prefs[Keys.REGISTRATION_CONTEXT_ID] = contextId
+            prefs.remove(Keys.CONTEXT_INSTITUTE_ID)
+            prefs.remove(Keys.CONTEXT_DOCTOR_ID)
+            prefs[Keys.CURRENT_STEP] = OnboardingStep.INSTITUTE_PROFILE.name
+            prefs[Keys.ONBOARDING_COMPLETED] = false
+        }
+    }
+
+    suspend fun setContextInstituteId(instituteId: Long?) {
+        context.certqDataStore.edit { prefs ->
+            if (instituteId == null) {
+                prefs.remove(Keys.CONTEXT_INSTITUTE_ID)
+            } else {
+                prefs[Keys.CONTEXT_INSTITUTE_ID] = instituteId
+            }
+        }
+    }
+
+    suspend fun setContextDoctorId(doctorId: Long?) {
+        context.certqDataStore.edit { prefs ->
+            if (doctorId == null) {
+                prefs.remove(Keys.CONTEXT_DOCTOR_ID)
+            } else {
+                prefs[Keys.CONTEXT_DOCTOR_ID] = doctorId
+            }
+        }
+    }
+
     suspend fun saveSignatureMode(mode: SignatureMode) {
         context.certqDataStore.edit { it[Keys.SIGNATURE_MODE] = mode.name }
     }
@@ -117,11 +169,26 @@ class OnboardingPreferencesDataStore @Inject constructor(
         }
     }
 
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.certqDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setDynamicColorEnabled(enabled: Boolean) {
+        context.certqDataStore.edit { prefs ->
+            prefs[Keys.DYNAMIC_COLOR_ENABLED] = enabled
+        }
+    }
+
     suspend fun markOnboardingCompleted() {
         context.certqDataStore.edit { prefs ->
             prefs[Keys.ONBOARDING_COMPLETED] = true
             prefs[Keys.HAS_ENTERED_APP] = true
             prefs[Keys.CURRENT_STEP] = OnboardingStep.COMPLETED.name
+            prefs.remove(Keys.REGISTRATION_CONTEXT_ID)
+            prefs.remove(Keys.CONTEXT_INSTITUTE_ID)
+            prefs.remove(Keys.CONTEXT_DOCTOR_ID)
         }
     }
 

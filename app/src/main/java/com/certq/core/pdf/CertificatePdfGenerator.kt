@@ -52,6 +52,7 @@ data class PdfGenerationRequest(
     val department: DepartmentSnapshot?,
     val config: IssuanceConfigSnapshot,
     val watermarkText: String? = null,
+    val assetBaseDir: File? = null,
 )
 
 data class PdfPageTrace(
@@ -764,7 +765,7 @@ class CertificatePdfGenerator(
     ): HeaderRenderResult {
         var y = yStart
         val rightEdge = width - baseMarginX
-        val customHeaderBitmap = decodeSafeBitmap(request.config.headerAssetSnapshotPath, contentWidth, 80)
+        val customHeaderBitmap = decodeSafeBitmap(request.config.headerAssetSnapshotPath, contentWidth, 80, request.assetBaseDir)
         val usedCustomHeader = customHeaderBitmap != null
         if (customHeaderBitmap != null) {
             val destRect = fitAspectRect(
@@ -783,7 +784,7 @@ class CertificatePdfGenerator(
             y += usedH + 6f
         }
 
-        val logoBitmap = decodeSafeBitmap(request.config.logoAssetSnapshotPath, 220, 160)
+        val logoBitmap = decodeSafeBitmap(request.config.logoAssetSnapshotPath, 220, 160, request.assetBaseDir)
         val usedLogo = logoBitmap != null
         var recordedLogoRect: Rect? = null
         var iconsDrawn = 0
@@ -1426,7 +1427,7 @@ class CertificatePdfGenerator(
             ?: SignatureMode.MANUAL_PRINT_AND_SIGN
 
         val sigBitmap = if (mode == SignatureMode.DRAW || mode == SignatureMode.IMPORT_IMAGE) {
-            decodeSafeBitmap(request.config.signatureAssetSnapshotPath, rightColW.toInt(), sigAreaHeight.toInt())
+            decodeSafeBitmap(request.config.signatureAssetSnapshotPath, rightColW.toInt(), sigAreaHeight.toInt(), request.assetBaseDir)
         } else {
             null
         }
@@ -1597,9 +1598,14 @@ class CertificatePdfGenerator(
         canvas.restore()
     }
 
-    private fun decodeSafeBitmap(path: String?, reqWidth: Int, reqHeight: Int): Bitmap? {
+    private fun decodeSafeBitmap(
+        path: String?,
+        reqWidth: Int,
+        reqHeight: Int,
+        baseFilesDir: File? = null,
+    ): Bitmap? {
         if (path.isNullOrBlank()) return null
-        val file = File(path)
+        val file = InstituteMediaAssetManager.resolveAssetFile(baseFilesDir, path) ?: return null
         if (!file.exists() || !file.isFile || file.length() < 8L) return null
         return runCatching {
             val header = ByteArray(8)

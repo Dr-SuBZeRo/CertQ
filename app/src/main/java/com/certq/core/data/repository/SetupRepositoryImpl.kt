@@ -13,15 +13,20 @@ import com.certq.core.data.local.entity.DepartmentEntity
 import com.certq.core.data.local.entity.DoctorEntity
 import com.certq.core.data.local.entity.DoctorInstituteAssociationEntity
 import com.certq.core.data.local.entity.InstituteEntity
+import com.certq.core.data.preferences.AppThemeMode
 import com.certq.core.data.preferences.OnboardingPreferencesDataStore
 import com.certq.core.data.preferences.OnboardingPreferencesState
 import com.certq.core.domain.model.AddressFormatter
 import com.certq.core.domain.model.OnboardingStep
 import com.certq.core.domain.model.SignatureMode
 import com.certq.core.domain.validation.SetupValidators
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -52,51 +57,75 @@ class SetupRepositoryImpl @Inject constructor(
     private val doctorRepository: DoctorRepository,
     private val db: CertQDatabase,
 ) {
+    private fun isFreshContext(prefs: OnboardingPreferencesState): Boolean =
+        prefs.registrationContextId != null && !prefs.onboardingCompleted
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     val setupState: Flow<SetupSummaryState> = combine(
         prefsDataStore.state,
         doctorDao.observeActiveDoctors(),
         instituteDao.observeActiveInstitutes(),
     ) { prefs, doctors, institutes ->
-        val activeDocId = prefs.activeDoctorId
-        val doctor = activeDocId?.let { id -> doctors.firstOrNull { it.id == id } }
-        val activeInstId = prefs.activeInstituteId
-        val institute = activeInstId?.let { id -> institutes.firstOrNull { it.id == id } }
-        val departments = institute?.let { departmentDao.observeByInstitute(it.id).first() }.orEmpty()
-        val association = if (doctor != null && institute != null) {
-            doctorDao.getAssociation(doctor.id, institute.id)
+        Triple(prefs, doctors, institutes)
+    }.flatMapLatest { (prefs, doctors, institutes) ->
+        val inOnboardingContext = isFreshContext(prefs)
+        val targetDocId = if (inOnboardingContext) {
+            prefs.contextDoctorId
         } else {
-            null
+            prefs.activeDoctorId
         }
-        val associatedDept = association?.departmentId?.let { deptId ->
-            departments.firstOrNull { it.id == deptId } ?: departmentDao.getById(deptId)?.takeIf {
-                !it.isArchived && it.instituteId == institute?.id
+        val targetInstId = if (inOnboardingContext) {
+            prefs.contextInstituteId
+        } else {
+            prefs.activeInstituteId
+        }
+        val doctor = targetDocId?.let { id -> doctors.firstOrNull { it.id == id } }
+        val institute = targetInstId?.let { id -> institutes.firstOrNull { it.id == id } }
+
+        val departmentsFlow = institute?.let { departmentDao.observeByInstitute(it.id) } ?: flowOf(emptyList())
+        val associationFlow = if (doctor != null && institute != null) {
+            doctorDao.observeAssociation(doctor.id, institute.id)
+        } else {
+            flowOf(null)
+        }
+        val numberingFlow = institute?.let { numberingConfigDao.observeForInstitute(it.id) } ?: flowOf(null)
+
+        combine(departmentsFlow, associationFlow, numberingFlow) { departments, association, numbering ->
+            val associatedDept = association?.departmentId?.let { deptId ->
+                departments.firstOrNull { it.id == deptId && !it.isArchived && it.instituteId == institute?.id }
             }
-        }
-        val numbering = institute?.let { numberingConfigDao.getForInstitute(it.id) }
-        val ready = doctor != null &&
-            institute != null &&
-            association != null &&
-            association.isActive &&
-            SetupValidators.canIssueCertificates(
-                doctorFullName = doctor.fullName,
-                doctorQualification = doctor.qualification,
-                doctorMedicalCouncil = doctor.medicalCouncil,
-                doctorRegistrationNumber = doctor.registrationNumber,
-                instituteName = institute.name,
-                instituteAddress = institute.address,
-                instituteContact = institute.contactNumber,
+            val ready = doctor != null &&
+                institute != null &&
+                association != null &&
+                association.isActive &&
+                SetupValidators.validateNumberingConfig(numbering, institute.id).isValid &&
+                SetupValidators.canIssueCertificates(
+                    doctorFullName = doctor.fullName,
+                    doctorQualification = doctor.qualification,
+                    doctorMedicalCouncil = doctor.medicalCouncil,
+                    doctorRegistrationNumber = doctor.registrationNumber,
+                    instituteName = institute.name,
+                    instituteAddress = institute.address,
+                    instituteContact = institute.contactNumber,
+                )
+            SetupSummaryState(
+                prefs = prefs,
+                primaryDoctor = doctor,
+                primaryInstitute = institute,
+                availableInstitutes = institutes,
+                selectedInstituteDepartments = departments,
+                activeAssociation = association,
+                associatedDepartment = associatedDept,
+                numberingConfig = numbering,
+                isReadyToIssue = ready,
             )
-        SetupSummaryState(
-            prefs = prefs,
-            primaryDoctor = doctor,
-            primaryInstitute = institute,
-            availableInstitutes = institutes,
-            selectedInstituteDepartments = departments,
-            activeAssociation = association,
-            associatedDepartment = associatedDept,
-            numberingConfig = numbering,
-            isReadyToIssue = ready,
-        )
+        }
+    }
+
+    suspend fun startFreshOnboardingContext(): String {
+        val contextId = UUID.randomUUID().toString()
+        prefsDataStore.startFreshOnboardingContext(contextId)
+        return contextId
     }
 
     suspend fun setCurrentStep(step: OnboardingStep) = prefsDataStore.setCurrentStep(step)
@@ -105,13 +134,22 @@ class SetupRepositoryImpl @Inject constructor(
         prefsDataStore.setHasEnteredApp(true)
     }
 
+    suspend fun setThemeMode(mode: AppThemeMode) = prefsDataStore.setThemeMode(mode)
+
+    suspend fun setDynamicColorEnabled(enabled: Boolean) = prefsDataStore.setDynamicColorEnabled(enabled)
+
     suspend fun selectInstituteForOnboarding(instituteId: Long): Result<Unit> {
         val institute = instituteDao.getById(instituteId)
             ?: return Result.failure(IllegalArgumentException("Selected institute could not be found."))
         if (institute.isArchived) {
             return Result.failure(IllegalArgumentException("Selected institute is archived."))
         }
-        prefsDataStore.setActiveInstituteId(institute.id)
+        val prefs = prefsDataStore.state.first()
+        if (isFreshContext(prefs)) {
+            prefsDataStore.setContextInstituteId(institute.id)
+        } else {
+            prefsDataStore.setActiveInstituteId(institute.id)
+        }
         return Result.success(Unit)
     }
 
@@ -134,19 +172,30 @@ class SetupRepositoryImpl @Inject constructor(
         postalCode: String = "",
         country: String = "",
         recordAudit: Boolean = false,
+        explicitInstituteId: Long? = null,
     ): Long {
         val prefs = prefsDataStore.state.first()
-        val existing = prefs.activeInstituteId?.let { instituteDao.getById(it) }
-            ?: instituteDao.getPrimaryInstitute()
+        val inFreshContext = isFreshContext(prefs)
+        val targetId = explicitInstituteId ?: if (inFreshContext) {
+            prefs.contextInstituteId
+        } else {
+            prefs.activeInstituteId
+        }
+        val existing = targetId?.let { instituteDao.getById(it) }
 
-        val hasUserInput = name.isNotBlank() ||
-            address.isNotBlank() ||
+        val cleanName = name.trim()
+        val cleanContact = contact.trim()
+        val cleanAddress = address.trim()
+
+        val hasUserInput = cleanName.isNotBlank() ||
+            cleanAddress.isNotBlank() ||
             streetAddressLine1.isNotBlank() ||
             streetAddressLine2.isNotBlank() ||
             city.isNotBlank() ||
             stateOrProvince.isNotBlank() ||
             postalCode.isNotBlank() ||
-            contact.isNotBlank() ||
+            country.isNotBlank() ||
+            cleanContact.isNotBlank() ||
             hfrId.isNotBlank() ||
             ceaNumber.isNotBlank() ||
             email.isNotBlank() ||
@@ -157,6 +206,12 @@ class SetupRepositoryImpl @Inject constructor(
             return 0L
         }
 
+        val hasAnyStructured = streetAddressLine1.isNotBlank() ||
+            streetAddressLine2.isNotBlank() ||
+            city.isNotBlank() ||
+            stateOrProvince.isNotBlank() ||
+            postalCode.isNotBlank() ||
+            country.isNotBlank()
         val canonicalAddress = AddressFormatter.formatCanonical(
             streetAddressLine1 = streetAddressLine1,
             streetAddressLine2 = streetAddressLine2,
@@ -164,13 +219,13 @@ class SetupRepositoryImpl @Inject constructor(
             stateOrProvince = stateOrProvince,
             postalCode = postalCode,
             country = country,
-            legacyFallback = address.ifBlank { existing?.address ?: "" },
+            legacyFallback = if (hasAnyStructured) "" else cleanAddress,
         )
 
         val now = System.currentTimeMillis()
         val entity = InstituteEntity(
             id = existing?.id ?: 0L,
-            name = name,
+            name = cleanName,
             address = canonicalAddress,
             streetAddressLine1 = streetAddressLine1.trim(),
             streetAddressLine2 = streetAddressLine2.trim().ifEmpty { null },
@@ -178,11 +233,11 @@ class SetupRepositoryImpl @Inject constructor(
             stateOrProvince = stateOrProvince.trim(),
             postalCode = postalCode.trim(),
             country = country.trim(),
-            contactNumber = contact,
-            hfrId = hfrId.ifBlank { null },
-            ceaNumber = ceaNumber.ifBlank { null },
-            email = email.ifBlank { null },
-            website = website.ifBlank { null },
+            contactNumber = cleanContact,
+            hfrId = hfrId.trim().ifBlank { null },
+            ceaNumber = ceaNumber.trim().ifBlank { null },
+            email = email.trim().ifBlank { null },
+            website = website.trim().ifBlank { null },
             logoPath = existing?.logoPath,
             customHeaderPath = existing?.customHeaderPath,
             letterheadId = existing?.letterheadId ?: 1,
@@ -193,8 +248,14 @@ class SetupRepositoryImpl @Inject constructor(
         )
         val upsertResult = instituteDao.upsert(entity)
         val instituteId = existing?.id ?: upsertResult
-        if (instituteId > 0L && prefs.activeInstituteId != instituteId) {
-            prefsDataStore.setActiveInstituteId(instituteId)
+        if (instituteId > 0L) {
+            if (inFreshContext) {
+                if (prefs.contextInstituteId != instituteId) {
+                    prefsDataStore.setContextInstituteId(instituteId)
+                }
+            } else if (prefs.activeInstituteId != instituteId) {
+                prefsDataStore.setActiveInstituteId(instituteId)
+            }
         }
         if (recordAudit && instituteId > 0L) {
             auditHistoryDao.insert(
@@ -207,6 +268,60 @@ class SetupRepositoryImpl @Inject constructor(
             )
         }
         return instituteId
+    }
+
+    /**
+     * Persists partial or complete doctor profile in Room only (never mutates DataStore).
+     */
+    internal suspend fun saveDoctorDraftInRoom(
+        existingDoctorId: Long?,
+        fullName: String,
+        qualification: String,
+        specialization: String,
+        medicalCouncilId: String? = null,
+        medicalCouncil: String,
+        registrationNumber: String,
+        registrationDate: String = "",
+        hprId: String,
+        contact: String,
+        email: String = "",
+        recordAudit: Boolean = false,
+    ): Long {
+        val existing = existingDoctorId?.let { doctorDao.getById(it) }
+        val now = System.currentTimeMillis()
+        val entity = DoctorEntity(
+            id = existing?.id ?: 0L,
+            fullName = fullName.trim(),
+            qualification = qualification.trim(),
+            specialization = specialization.trim().ifBlank { null },
+            medicalCouncilId = medicalCouncilId ?: existing?.medicalCouncilId,
+            medicalCouncil = medicalCouncil.trim(),
+            registrationNumber = registrationNumber.trim(),
+            registrationDate = registrationDate.trim().ifBlank { null },
+            hprId = hprId.trim().ifBlank { null },
+            contactNumber = contact.trim().ifBlank { null },
+            email = email.trim().ifBlank { null },
+            photoPath = existing?.photoPath,
+            signatureMode = existing?.signatureMode ?: SignatureMode.MANUAL_PRINT_AND_SIGN.name,
+            signatureAssetPath = existing?.signatureAssetPath,
+            isActive = existing?.isActive ?: true,
+            isArchived = existing?.isArchived ?: false,
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+        )
+        val upsertResult = doctorDao.upsert(entity)
+        val doctorId = existing?.id ?: upsertResult
+        if (recordAudit && doctorId > 0L) {
+            auditHistoryDao.insert(
+                AuditHistoryEntity(
+                    entityType = "DOCTOR",
+                    entityId = doctorId,
+                    action = if (existing == null) "CREATED" else "UPDATED",
+                    summary = "Saved primary doctor profile",
+                ),
+            )
+        }
+        return doctorId
     }
 
     /**
@@ -224,45 +339,37 @@ class SetupRepositoryImpl @Inject constructor(
         contact: String,
         email: String = "",
         recordAudit: Boolean = false,
+        explicitDoctorId: Long? = null,
     ): Long {
         val prefs = prefsDataStore.state.first()
-        val existing = prefs.activeDoctorId?.let { doctorDao.getById(it) }
-            ?: doctorDao.getPrimaryDoctor()
-        val now = System.currentTimeMillis()
-        val entity = DoctorEntity(
-            id = existing?.id ?: 0L,
+        val inFreshContext = isFreshContext(prefs)
+        val targetDoctorId = explicitDoctorId ?: if (inFreshContext) {
+            prefs.contextDoctorId
+        } else {
+            prefs.activeDoctorId
+        }
+        val doctorId = saveDoctorDraftInRoom(
+            existingDoctorId = targetDoctorId,
             fullName = fullName,
             qualification = qualification,
-            specialization = specialization.ifBlank { null },
-            medicalCouncilId = medicalCouncilId ?: existing?.medicalCouncilId,
+            specialization = specialization,
+            medicalCouncilId = medicalCouncilId,
             medicalCouncil = medicalCouncil,
             registrationNumber = registrationNumber,
-            registrationDate = registrationDate.ifBlank { null },
-            hprId = hprId.ifBlank { null },
-            contactNumber = contact.ifBlank { null },
-            email = email.ifBlank { null },
-            photoPath = existing?.photoPath,
-            signatureMode = existing?.signatureMode ?: SignatureMode.MANUAL_PRINT_AND_SIGN.name,
-            signatureAssetPath = existing?.signatureAssetPath,
-            isActive = existing?.isActive ?: true,
-            isArchived = existing?.isArchived ?: false,
-            createdAt = existing?.createdAt ?: now,
-            updatedAt = now,
+            registrationDate = registrationDate,
+            hprId = hprId,
+            contact = contact,
+            email = email,
+            recordAudit = recordAudit,
         )
-        val upsertResult = doctorDao.upsert(entity)
-        val doctorId = existing?.id ?: upsertResult
-        if (doctorId > 0L && prefs.activeDoctorId != doctorId) {
-            prefsDataStore.setActiveDoctorId(doctorId)
-        }
-        if (recordAudit && doctorId > 0L) {
-            auditHistoryDao.insert(
-                AuditHistoryEntity(
-                    entityType = "DOCTOR",
-                    entityId = doctorId,
-                    action = if (existing == null) "CREATED" else "UPDATED",
-                    summary = "Saved primary doctor profile",
-                ),
-            )
+        if (doctorId > 0L) {
+            if (inFreshContext) {
+                if (prefs.contextDoctorId != doctorId) {
+                    prefsDataStore.setContextDoctorId(doctorId)
+                }
+            } else if (prefs.activeDoctorId != doctorId) {
+                prefsDataStore.setActiveDoctorId(doctorId)
+            }
         }
         return doctorId
     }
@@ -278,9 +385,10 @@ class SetupRepositoryImpl @Inject constructor(
 
     suspend fun associateDoctorWithSelectedInstitute(departmentId: Long?): Result<Long> {
         val prefs = prefsDataStore.state.first()
-        val doctorId = prefs.activeDoctorId ?: doctorDao.getPrimaryDoctor()?.id
+        val inFreshContext = isFreshContext(prefs)
+        val doctorId = (if (inFreshContext) prefs.contextDoctorId else prefs.activeDoctorId)
             ?: return Result.failure(IllegalStateException("Register a doctor before associating with an institute."))
-        val instituteId = prefs.activeInstituteId ?: instituteDao.getPrimaryInstitute()?.id
+        val instituteId = (if (inFreshContext) prefs.contextInstituteId else prefs.activeInstituteId)
             ?: return Result.failure(IllegalStateException("Create or select an institute first."))
         return runCatching {
             val id = doctorRepository.associateDoctorWithInstitute(
@@ -289,15 +397,21 @@ class SetupRepositoryImpl @Inject constructor(
                 departmentId = departmentId,
                 isPrimary = true,
             )
-            prefsDataStore.setActiveDoctorId(doctorId)
-            prefsDataStore.setActiveInstituteId(instituteId)
+            if (inFreshContext) {
+                prefsDataStore.setContextDoctorId(doctorId)
+                prefsDataStore.setContextInstituteId(instituteId)
+            } else {
+                prefsDataStore.setActiveDoctorId(doctorId)
+                prefsDataStore.setActiveInstituteId(instituteId)
+            }
             id
         }
     }
 
     /**
      * Atomically persists doctor registration, resolves or creates the optional institute-scoped
-     * department, and creates the primary doctor-institute association in one coordinated operation.
+     * department, and creates the primary doctor-institute association in one coordinated Room
+     * transaction. DataStore preferences are updated only after the Room transaction commits.
      */
     suspend fun saveDoctorAndAssociateWithInstitute(
         fullName: String,
@@ -312,15 +426,26 @@ class SetupRepositoryImpl @Inject constructor(
         email: String,
         instituteId: Long?,
         departmentName: String,
+        simulateFailureBeforeCommit: Boolean = false,
     ): Result<Long> = runCatching {
-        val persistedInstituteId = instituteId ?: prefsDataStore.state.first().activeInstituteId
+        val prefs = prefsDataStore.state.first()
+        val inFreshContext = isFreshContext(prefs)
+        val persistedInstituteId = instituteId
+            ?: (if (inFreshContext) prefs.contextInstituteId else prefs.activeInstituteId)
             ?: throw IllegalStateException("Please complete Institute Registration before registering a doctor.")
         val targetInstitute = instituteDao.getById(persistedInstituteId)
             ?.takeIf { !it.isArchived }
             ?: throw IllegalStateException("The selected institute is unavailable. Please return to Institute Setup.")
 
+        val targetDoctorId = if (inFreshContext) {
+            prefs.contextDoctorId
+        } else {
+            prefs.activeDoctorId
+        }
+
         suspend fun executeSave(): Long {
-            val doctorId = saveDoctorDraft(
+            val doctorId = saveDoctorDraftInRoom(
+                existingDoctorId = targetDoctorId,
                 fullName = fullName.trim(),
                 qualification = qualification.trim(),
                 specialization = specialization.trim(),
@@ -365,20 +490,38 @@ class SetupRepositoryImpl @Inject constructor(
                 departmentId = resolvedDepartmentId,
                 isPrimary = true,
             )
+
+            if (simulateFailureBeforeCommit) {
+                throw IllegalStateException("Simulated transaction rollback before commit.")
+            }
+
             return doctorId
         }
 
         val savedDoctorId = db.withTransaction { executeSave() }
-        prefsDataStore.setActiveDoctorId(savedDoctorId)
-        prefsDataStore.setActiveInstituteId(targetInstitute.id)
+        if (inFreshContext) {
+            prefsDataStore.setContextDoctorId(savedDoctorId)
+            prefsDataStore.setContextInstituteId(targetInstitute.id)
+        } else {
+            prefsDataStore.setActiveDoctorId(savedDoctorId)
+            prefsDataStore.setActiveInstituteId(targetInstitute.id)
+        }
         savedDoctorId
     }
 
-    suspend fun saveSignatureStep(mode: SignatureMode) {
-        prefsDataStore.saveSignatureMode(mode)
+    suspend fun saveSignatureStep(mode: SignatureMode): Result<Unit> {
         val prefs = prefsDataStore.state.first()
-        val existing = prefs.activeDoctorId?.let { doctorDao.getById(it) }
-            ?: doctorDao.getPrimaryDoctor()
+        val inFreshContext = isFreshContext(prefs)
+        val doctorId = if (inFreshContext) {
+            prefs.contextDoctorId
+        } else {
+            prefs.activeDoctorId
+        }
+        if (inFreshContext && doctorId == null) {
+            return Result.failure(IllegalStateException("Register a doctor in this setup session before configuring signature."))
+        }
+        prefsDataStore.saveSignatureMode(mode)
+        val existing = doctorId?.let { doctorDao.getById(it) }
         if (existing != null) {
             doctorDao.upsert(
                 existing.copy(
@@ -387,31 +530,53 @@ class SetupRepositoryImpl @Inject constructor(
                 ),
             )
         }
+        return Result.success(Unit)
     }
 
     suspend fun saveNumberingStep(
         prefix: String,
         includeYear: Boolean,
         resetAnnually: Boolean,
-    ) {
-        val cleanPrefix = prefix.trim().ifEmpty { "CERTQ" }
-        val prefs = prefsDataStore.state.first()
-        val institute = prefs.activeInstituteId?.let { instituteDao.getById(it) }
-            ?: instituteDao.getPrimaryInstitute()
-        if (institute != null) {
-            val existing = numberingConfigDao.getForInstitute(institute.id)
-            numberingConfigDao.upsertForInstitute(
-                CertificateNumberingConfigEntity(
-                    id = existing?.id ?: 0L,
-                    instituteId = institute.id,
-                    prefix = cleanPrefix,
-                    nextSequence = existing?.nextSequence ?: 1L,
-                    includeYear = includeYear,
-                    resetAnnually = resetAnnually,
-                    updatedAt = System.currentTimeMillis(),
-                ),
+    ): Result<Unit> {
+        val cleanPrefix = prefix.trim()
+        val inputValidation = SetupValidators.validateNumberingInput(prefix = cleanPrefix)
+        if (!inputValidation.isValid) {
+            return Result.failure(
+                IllegalArgumentException(inputValidation.firstErrorMessage ?: "Invalid certificate numbering configuration."),
             )
         }
+        val prefs = prefsDataStore.state.first()
+        val inFreshContext = isFreshContext(prefs)
+        val instituteId = if (inFreshContext) {
+            prefs.contextInstituteId
+        } else {
+            prefs.activeInstituteId
+        }
+        if (instituteId == null) {
+            return Result.failure(IllegalStateException("Register an institute before configuring certificate numbering."))
+        }
+        val institute = instituteDao.getById(instituteId)?.takeIf { !it.isArchived }
+            ?: return Result.failure(IllegalStateException("Selected institute is unavailable for numbering configuration."))
+
+        val existing = numberingConfigDao.getForInstitute(institute.id)
+        val candidate = CertificateNumberingConfigEntity(
+            id = existing?.id ?: 0L,
+            instituteId = institute.id,
+            prefix = cleanPrefix,
+            nextSequence = existing?.nextSequence ?: 1L,
+            includeYear = includeYear,
+            resetAnnually = resetAnnually,
+            lastIssuedYear = existing?.lastIssuedYear,
+            updatedAt = System.currentTimeMillis(),
+        )
+        val configValidation = SetupValidators.validateNumberingConfig(candidate, institute.id)
+        if (!configValidation.isValid) {
+            return Result.failure(
+                IllegalArgumentException(configValidation.firstErrorMessage ?: "Invalid certificate numbering configuration."),
+            )
+        }
+        numberingConfigDao.upsertForInstitute(candidate)
+        return Result.success(Unit)
     }
 
     suspend fun saveSecurityPreferencesStep(
@@ -428,14 +593,23 @@ class SetupRepositoryImpl @Inject constructor(
 
     suspend fun completeOnboarding(): Result<Unit> {
         val prefs = prefsDataStore.state.first()
-        val institute = prefs.activeInstituteId?.let { instituteDao.getById(it) }
-            ?: instituteDao.getPrimaryInstitute()
-        if (institute == null || institute.isArchived) {
+        val inFreshContext = isFreshContext(prefs)
+        val instituteId = if (inFreshContext) {
+            prefs.contextInstituteId
+        } else {
+            prefs.activeInstituteId
+        }
+        val institute = instituteId?.let { instituteDao.getById(it) }
+        if (institute == null || institute.isArchived || !institute.isActive) {
             return Result.failure(IllegalStateException("An active institute is required before completing setup."))
         }
-        val instValidation = SetupValidators.validateInstitute(
+        val instValidation = SetupValidators.validateInstituteStructured(
             name = institute.name,
-            address = institute.address,
+            streetAddressLine1 = institute.streetAddressLine1,
+            city = institute.city,
+            stateOrProvince = institute.stateOrProvince,
+            postalCode = institute.postalCode,
+            country = institute.country,
             contactNumber = institute.contactNumber,
             email = institute.email.orEmpty(),
             website = institute.website.orEmpty(),
@@ -444,9 +618,13 @@ class SetupRepositoryImpl @Inject constructor(
             return Result.failure(IllegalStateException("Complete all mandatory institute fields before finishing."))
         }
 
-        val doctor = prefs.activeDoctorId?.let { doctorDao.getById(it) }
-            ?: doctorDao.getPrimaryDoctor()
-        if (doctor == null || doctor.isArchived) {
+        val doctorId = if (inFreshContext) {
+            prefs.contextDoctorId
+        } else {
+            prefs.activeDoctorId
+        }
+        val doctor = doctorId?.let { doctorDao.getById(it) }
+        if (doctor == null || doctor.isArchived || !doctor.isActive) {
             return Result.failure(IllegalStateException("An active doctor profile is required before completing setup."))
         }
         val docValidation = SetupValidators.validateDoctor(
@@ -472,6 +650,21 @@ class SetupRepositoryImpl @Inject constructor(
             }
         }
 
+        val numberingConfig = numberingConfigDao.getForInstitute(institute.id)
+        val numberingValidation = SetupValidators.validateNumberingConfig(numberingConfig, institute.id)
+        if (!numberingValidation.isValid) {
+            return Result.failure(
+                IllegalStateException(
+                    numberingValidation.firstErrorMessage
+                        ?: "Configure certificate numbering for the institute before finishing.",
+                ),
+            )
+        }
+
+        if (inFreshContext) {
+            prefsDataStore.setActiveInstituteId(institute.id)
+            prefsDataStore.setActiveDoctorId(doctor.id)
+        }
         prefsDataStore.markOnboardingCompleted()
         return Result.success(Unit)
     }

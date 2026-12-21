@@ -264,6 +264,7 @@ fun AddEditDoctorScreen(
     var email by rememberSaveable { mutableStateOf("") }
     var photoPath by rememberSaveable { mutableStateOf<String?>(null) }
     var signatureMode by rememberSaveable { mutableStateOf(SignatureMode.MANUAL_PRINT_AND_SIGN) }
+    var signatureAssetPath by rememberSaveable { mutableStateOf<String?>(null) }
     var showCouncilPicker by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(doctorId) {
@@ -283,6 +284,7 @@ fun AddEditDoctorScreen(
                 photoPath = existing.photoPath
                 signatureMode = SignatureMode.entries.firstOrNull { it.name == existing.signatureMode }
                     ?: SignatureMode.MANUAL_PRINT_AND_SIGN
+                signatureAssetPath = existing.signatureAssetPath
             }
             loaded = true
         }
@@ -529,7 +531,7 @@ fun AddEditDoctorScreen(
                             email = email,
                             photoPath = photoPath,
                             signatureMode = signatureMode,
-                            signatureAssetPath = null,
+                            signatureAssetPath = signatureAssetPath,
                         )
                     },
                 )

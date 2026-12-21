@@ -574,7 +574,8 @@ private fun AssetPickerRow(
     onClear: () -> Unit,
     mutedColor: androidx.compose.ui.graphics.Color,
 ) {
-    val thumbnail = remember(path) { InstituteMediaAssetManager.decodeThumbnail(path) }
+    val context = LocalContext.current
+    val thumbnail = remember(path) { InstituteMediaAssetManager.decodeThumbnail(context, path) }
     Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
         Row(
             modifier = Modifier.fillMaxWidth(),

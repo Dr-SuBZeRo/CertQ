@@ -1,11 +1,14 @@
 package com.certq.core.designsystem.theme
 
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,6 +16,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import com.certq.core.data.preferences.AppThemeMode
 
 val CertQShapes = Shapes(
     small = RoundedCornerShape(CertQRadius.small),
@@ -48,13 +52,13 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val DarkColorScheme = darkColorScheme(
-    // Restrained Clinical Blue primary in dark mode (5.8:1 with white) — avoids bright cyan buttons everywhere
-    primary = CertQColors.ClinicalBlue,
+    // Clinical Bento electric-blue primary & dark slate hierarchy
+    primary = CertQColors.DarkAltAccent,
     onPrimary = CertQColors.PureWhite,
     primaryContainer = CertQColors.DarkPrimaryContainer,
     onPrimaryContainer = CertQColors.DarkOnSurface,
-    secondary = CertQColors.AquaAccent,
-    onSecondary = CertQColors.MidnightMedicalBlue,
+    secondary = CertQColors.DarkInteractiveAccent,
+    onSecondary = CertQColors.DarkBackground,
     secondaryContainer = CertQColors.DarkSurfaceVariant,
     onSecondaryContainer = CertQColors.DarkOnSurface,
     tertiary = CertQColors.DarkSuccessText,
@@ -100,10 +104,23 @@ fun rememberReducedMotionEnabled(): Boolean {
 
 @Composable
 fun CertQTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val darkTheme = when (themeMode) {
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+    }
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> DarkColorScheme
+        else -> LightColorScheme
+    }
     val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
 
     CompositionLocalProvider(LocalCertQExtendedColors provides extendedColors) {

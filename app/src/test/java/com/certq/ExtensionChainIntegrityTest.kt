@@ -23,6 +23,7 @@ import com.certq.core.domain.model.PdfPaperSize
 import com.certq.core.domain.model.resolveExtensionParentInfo
 import com.certq.core.domain.model.resolveExtensionParentResult
 import com.certq.core.domain.validation.CertificateValidator
+import com.certq.core.pdf.InstituteMediaAssetManager
 import com.certq.core.pdf.CertificatePdfGenerator
 import com.certq.core.pdf.PdfDocumentWriter
 import kotlinx.coroutines.flow.first
@@ -252,7 +253,7 @@ class ExtensionChainIntegrityTest {
         val end = today.minusDays(1).toString()
 
         val root = issueLeave(patientId, s, e)
-        val rootPdfBytes = File(root.pdfPath!!).readBytes()
+        val rootPdfBytes = InstituteMediaAssetManager.resolveAssetFile(context.filesDir, root.pdfPath!!)!!.readBytes()
         val seqBefore = db.numberingConfigDao().getForInstitute(instId)!!.nextSequence
 
         suspend fun assertIssuanceFails(payload: MedicalLeaveExtensionPayload, label: String) {
@@ -270,7 +271,7 @@ class ExtensionChainIntegrityTest {
             assertNull("Failed issuance must not allocate number ($label)", entityAfter.certificateNumber)
             assertNull("Failed issuance must not attach PDF ($label)", entityAfter.pdfPath)
             assertEquals("Sequence must not advance ($label)", seqAtStart, db.numberingConfigDao().getForInstitute(instId)!!.nextSequence)
-            assertArrayEquals(rootPdfBytes, File(root.pdfPath!!).readBytes())
+            assertArrayEquals(rootPdfBytes, InstituteMediaAssetManager.resolveAssetFile(context.filesDir, root.pdfPath!!)!!.readBytes())
         }
 
         val validBase = MedicalLeaveExtensionPayload(
@@ -434,7 +435,7 @@ class ExtensionChainIntegrityTest {
         val next = today.minusDays(5).toString()
         val end = today.minusDays(1).toString()
         val root = issueLeave(patientId, s, e)
-        val rootPdfBytes = File(root.pdfPath!!).readBytes()
+        val rootPdfBytes = InstituteMediaAssetManager.resolveAssetFile(context.filesDir, root.pdfPath!!)!!.readBytes()
 
         val valid = MedicalLeaveExtensionPayload(
             originalCertificateId = root.id,
@@ -477,7 +478,7 @@ class ExtensionChainIntegrityTest {
             assertNull("Number must remain null ($label)", after.certificateNumber)
             assertNull("PDF path must remain null ($label)", after.pdfPath)
             assertEquals("Sequence must not advance ($label)", seqBefore, db.numberingConfigDao().getForInstitute(instId)!!.nextSequence)
-            assertArrayEquals(rootPdfBytes, File(root.pdfPath!!).readBytes())
+            assertArrayEquals(rootPdfBytes, InstituteMediaAssetManager.resolveAssetFile(context.filesDir, root.pdfPath!!)!!.readBytes())
             assertEquals(CertificateLifecycleStatus.ISSUED.name, db.certificateDao().getById(root.id)!!.status)
         }
     }

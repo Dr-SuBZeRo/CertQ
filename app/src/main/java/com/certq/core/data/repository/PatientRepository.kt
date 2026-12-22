@@ -10,7 +10,9 @@ import com.certq.core.data.local.entity.CertificateEntity
 import com.certq.core.data.local.entity.PatientEntity
 import com.certq.core.domain.model.CertificateType
 import com.certq.core.domain.validation.ParsedDobOrAge
+import com.certq.core.domain.validation.PatientAddressCodec
 import com.certq.core.domain.validation.PatientDobAgeHelper
+import com.certq.core.domain.validation.PatientRelationshipType
 import com.certq.core.domain.validation.PatientValidator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -145,9 +147,55 @@ class PatientRepository @Inject constructor(
         gender: String?,
         address: String?,
         alternateContact: String?,
+        relativeName: String? = null,
+        relationshipType: PatientRelationshipType? = null,
+        customRelationship: String? = null,
+        street1: String? = null,
+        street2: String? = null,
+        city: String? = null,
+        state: String? = null,
+        pinCode: String? = null,
+        country: String? = null,
     ): Long {
         val existing = patientId?.let { patientDao.getById(it) }
         val now = System.currentTimeMillis()
+
+        val cleanRelativeName = relativeName?.trim()?.replace(Regex("\\s+"), " ")?.ifEmpty { null }
+        val cleanRelationshipType = if (cleanRelativeName != null) relationshipType?.name else null
+        val cleanCustomRelationship = if (cleanRelativeName != null && relationshipType == PatientRelationshipType.OTHER) {
+            customRelationship?.trim()?.ifEmpty { null }
+        } else {
+            null
+        }
+
+        val cleanStreet1 = street1?.trim()?.ifEmpty { null }
+        val cleanStreet2 = street2?.trim()?.ifEmpty { null }
+        val cleanCity = city?.trim()?.ifEmpty { null }
+        val cleanState = state?.trim()?.ifEmpty { null }
+        val cleanPin = pinCode?.trim()?.ifEmpty { null }
+        val cleanCountry = country?.trim()?.ifEmpty { null }
+        val hasStructured = listOf(cleanStreet1, cleanStreet2, cleanCity, cleanState, cleanPin, cleanCountry)
+            .any { it != null }
+        val hasLegacyOnlyAddress = existing != null &&
+            !existing.address.isNullOrBlank() &&
+            PatientAddressCodec.fromEntity(existing).isEmpty
+        val isValidStructuredReplacement = cleanStreet1 != null
+
+        val shouldPersistStructured = hasStructured && (!hasLegacyOnlyAddress || isValidStructuredReplacement)
+
+        val resolvedCanonicalAddress = if (shouldPersistStructured) {
+            PatientAddressCodec.formatCanonical(
+                street1 = cleanStreet1.orEmpty(),
+                street2 = cleanStreet2.orEmpty(),
+                city = cleanCity.orEmpty(),
+                state = cleanState.orEmpty(),
+                pinCode = cleanPin.orEmpty(),
+                country = cleanCountry.orEmpty(),
+            ).ifEmpty { null }
+        } else {
+            address?.trim()?.ifEmpty { null } ?: existing?.address
+        }
+
         val entity = PatientEntity(
             id = existing?.id ?: 0L,
             title = title.trim(),
@@ -157,8 +205,17 @@ class PatientRepository @Inject constructor(
             identificationMark1 = identificationMark1.trim(),
             identificationMark2 = identificationMark2.trim(),
             gender = gender?.trim()?.ifEmpty { null },
-            address = address?.trim()?.ifEmpty { null },
+            address = resolvedCanonicalAddress,
             alternateContact = alternateContact?.trim()?.ifEmpty { null },
+            relativeName = cleanRelativeName,
+            relationshipType = cleanRelationshipType,
+            customRelationship = cleanCustomRelationship,
+            street1 = if (shouldPersistStructured) cleanStreet1 else existing?.street1,
+            street2 = if (shouldPersistStructured) cleanStreet2 else existing?.street2,
+            city = if (shouldPersistStructured) cleanCity else existing?.city,
+            state = if (shouldPersistStructured) cleanState else existing?.state,
+            pinCode = if (shouldPersistStructured) cleanPin else existing?.pinCode,
+            country = if (shouldPersistStructured) cleanCountry else existing?.country,
             isArchived = existing?.isArchived ?: false,
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,

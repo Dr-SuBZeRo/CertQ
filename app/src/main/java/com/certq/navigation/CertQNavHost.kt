@@ -793,6 +793,8 @@ fun CertQNavHost(
                     patientId = patientId,
                     viewModel = patientViewModel,
                     onBack = { navController.popBackStack() },
+                    onOpenCertificateDetail = { certId -> navController.navigate("certificates/detail/$certId") },
+                    onOpenDraft = { draftId -> navController.navigate("certificates/draft/$draftId") },
                 )
             }
 

@@ -1,5 +1,7 @@
 package com.certq.core.domain.validation
 
+import com.certq.core.data.local.entity.PatientEntity
+import com.certq.core.domain.model.AddressFormatter
 import java.time.LocalDate
 import java.time.Period
 import java.time.format.DateTimeFormatter
@@ -39,6 +41,25 @@ enum class PatientGender(val label: String) {
     PREFER_NOT_TO_SAY("Prefer not to say"),
 }
 
+enum class PatientRelationshipType(val label: String) {
+    FATHER("Father"),
+    HUSBAND("Husband"),
+    GUARDIAN("Guardian"),
+    OTHER("Other"),
+    ;
+
+    companion object {
+        fun fromStored(raw: String?): PatientRelationshipType? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return null
+            return entries.firstOrNull {
+                it.name.equals(trimmed, ignoreCase = true) ||
+                    it.label.equals(trimmed, ignoreCase = true)
+            }
+        }
+    }
+}
+
 enum class DobOrAgeMode {
     DATE_OF_BIRTH,
     AGE_AT_REGISTRATION,
@@ -48,6 +69,123 @@ sealed interface ParsedDobOrAge {
     data class DateOfBirth(val date: LocalDate) : ParsedDobOrAge
     data class AgeAtRegistration(val years: Int) : ParsedDobOrAge
     data class RawLegacy(val value: String) : ParsedDobOrAge
+}
+
+sealed interface PatientAgeDisplay {
+    data class CurrentAge(val years: Int, val dob: LocalDate) : PatientAgeDisplay
+    data class AgeAtRegistration(val years: Int) : PatientAgeDisplay
+    data class LegacyRaw(val raw: String) : PatientAgeDisplay
+    data object Unavailable : PatientAgeDisplay
+}
+
+object PatientAgeCalculator {
+    /**
+     * Calculates completed years of age using calendar-exact [Period.between].
+     * Accounts for birthdays already passed, occurring today, upcoming, and
+     * Feb 29 DOBs in both leap years (29 Feb -> birthday on 29 Feb) and
+     * non-leap years (29 Feb -> completed year reached on 1 Mar).
+     */
+    fun calculateCompletedYears(dob: LocalDate, today: LocalDate = LocalDate.now()): Int? {
+        if (dob.isAfter(today)) return null
+        return Period.between(dob, today).years
+    }
+
+    fun resolveDisplay(rawDobOrAge: String, today: LocalDate = LocalDate.now()): PatientAgeDisplay {
+        return when (val parsed = PatientDobAgeHelper.parse(rawDobOrAge)) {
+            is ParsedDobOrAge.DateOfBirth -> {
+                val years = calculateCompletedYears(parsed.date, today)
+                if (years != null) {
+                    PatientAgeDisplay.CurrentAge(years = years, dob = parsed.date)
+                } else {
+                    PatientAgeDisplay.LegacyRaw(rawDobOrAge.trim())
+                }
+            }
+            is ParsedDobOrAge.AgeAtRegistration -> PatientAgeDisplay.AgeAtRegistration(parsed.years)
+            is ParsedDobOrAge.RawLegacy -> PatientAgeDisplay.LegacyRaw(parsed.value)
+            null -> PatientAgeDisplay.Unavailable
+        }
+    }
+}
+
+data class PatientAddressParts(
+    val street1: String = "",
+    val street2: String = "",
+    val city: String = "",
+    val state: String = "",
+    val pinCode: String = "",
+    val country: String = "",
+) {
+    val isEmpty: Boolean
+        get() = street1.isBlank() &&
+            street2.isBlank() &&
+            city.isBlank() &&
+            state.isBlank() &&
+            pinCode.isBlank() &&
+            country.isBlank()
+
+    /**
+     * A structured replacement for a legacy single-string address requires at least
+     * the primary street line ([street1]) so partial entries (e.g. only city or PIN)
+     * cannot silently discard legacy address details.
+     */
+    val isValidStructuredReplacement: Boolean
+        get() = street1.isNotBlank()
+}
+
+object PatientAddressCodec {
+    fun format(street1: String, street2: String, city: String, state: String): String =
+        listOf(street1, street2, city, state)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(", ")
+
+    fun formatCanonical(
+        street1: String,
+        street2: String = "",
+        city: String = "",
+        state: String = "",
+        pinCode: String = "",
+        country: String = "",
+        legacyFallback: String = "",
+    ): String = AddressFormatter.formatCanonical(
+        streetAddressLine1 = street1,
+        streetAddressLine2 = street2,
+        city = city,
+        stateOrProvince = state,
+        postalCode = pinCode,
+        country = country,
+        legacyFallback = legacyFallback,
+    )
+
+    fun fromEntity(patient: PatientEntity): PatientAddressParts {
+        val parts = PatientAddressParts(
+            street1 = patient.street1.orEmpty(),
+            street2 = patient.street2.orEmpty(),
+            city = patient.city.orEmpty(),
+            state = patient.state.orEmpty(),
+            pinCode = patient.pinCode.orEmpty(),
+            country = patient.country.orEmpty(),
+        )
+        return parts
+    }
+
+    fun parse(raw: String?): PatientAddressParts {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return PatientAddressParts()
+        val parts = trimmed.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        return when (parts.size) {
+            0 -> PatientAddressParts()
+            1 -> PatientAddressParts(street1 = parts[0])
+            2 -> PatientAddressParts(street1 = parts[0], city = parts[1])
+            3 -> PatientAddressParts(street1 = parts[0], city = parts[1], state = parts[2])
+            else -> PatientAddressParts(
+                street1 = parts[0],
+                street2 = parts[1],
+                city = parts[2],
+                state = parts.drop(3).joinToString(", "),
+            )
+        }
+    }
 }
 
 object PatientDobAgeHelper {
@@ -80,10 +218,8 @@ object PatientDobAgeHelper {
         return "$years yrs"
     }
 
-    fun calculateAgeYears(dob: LocalDate, today: LocalDate = LocalDate.now()): Int? {
-        if (dob.isAfter(today)) return null
-        return Period.between(dob, today).years
-    }
+    fun calculateAgeYears(dob: LocalDate, today: LocalDate = LocalDate.now()): Int? =
+        PatientAgeCalculator.calculateCompletedYears(dob, today)
 
     fun formatDisplay(raw: String, today: LocalDate = LocalDate.now()): String {
         return when (val parsed = parse(raw)) {
@@ -107,6 +243,7 @@ data class PatientValidationResult(
     val alternateContactError: String? = null,
     val identificationMark1Error: String? = null,
     val identificationMark2Error: String? = null,
+    val customRelationshipError: String? = null,
 ) {
     val isValid: Boolean
         get() = titleError == null &&
@@ -115,12 +252,14 @@ data class PatientValidationResult(
             primaryContactError == null &&
             alternateContactError == null &&
             identificationMark1Error == null &&
-            identificationMark2Error == null
+            identificationMark2Error == null &&
+            customRelationshipError == null
 }
 
 object PatientValidator {
     private val PHONE_ALLOWED_REGEX = Regex("^\\+?[0-9\\s\\-()]{7,20}$")
     private const val MAX_REASONABLE_AGE_YEARS = 130
+    private const val MAX_CUSTOM_RELATIONSHIP_LENGTH = 60
 
     fun validate(
         selectedTitle: PatientTitle,
@@ -133,6 +272,9 @@ object PatientValidator {
         alternateContact: String,
         identificationMark1: String,
         identificationMark2: String,
+        relativeName: String = "",
+        relationshipType: PatientRelationshipType? = null,
+        customRelationship: String = "",
         today: LocalDate = LocalDate.now(),
     ): PatientValidationResult {
         val resolvedTitle = if (selectedTitle == PatientTitle.OTHER) customTitle.trim() else selectedTitle.label
@@ -164,6 +306,18 @@ object PatientValidator {
             null
         }
 
+        val customRelationshipError = if (relativeName.trim().isNotEmpty() && relationshipType == PatientRelationshipType.OTHER) {
+            val trimmedCustom = customRelationship.trim()
+            when {
+                trimmedCustom.isEmpty() -> "Enter a custom relationship."
+                trimmedCustom.length > MAX_CUSTOM_RELATIONSHIP_LENGTH ->
+                    "Custom relationship must be $MAX_CUSTOM_RELATIONSHIP_LENGTH characters or fewer."
+                else -> null
+            }
+        } else {
+            null
+        }
+
         return PatientValidationResult(
             titleError = titleError,
             fullNameError = fullNameError,
@@ -172,6 +326,7 @@ object PatientValidator {
             alternateContactError = alternateContactError,
             identificationMark1Error = mark1Error,
             identificationMark2Error = mark2Error,
+            customRelationshipError = customRelationshipError,
         )
     }
 

@@ -210,6 +210,7 @@ interface PatientDao {
     @Query(
         "SELECT * FROM patients WHERE isArchived = 0 AND " +
             "(fullName LIKE '%' || :query || '%' OR primaryContact LIKE '%' || :query || '%' " +
+            "OR COALESCE(relativeName, '') LIKE '%' || :query || '%' " +
             "OR CAST(id AS TEXT) = :query) " +
             "ORDER BY fullName ASC",
     )
@@ -218,6 +219,7 @@ interface PatientDao {
     @Query(
         "SELECT * FROM patients WHERE " +
             "(fullName LIKE '%' || :query || '%' OR primaryContact LIKE '%' || :query || '%' " +
+            "OR COALESCE(relativeName, '') LIKE '%' || :query || '%' " +
             "OR CAST(id AS TEXT) = :query) " +
             "ORDER BY isArchived ASC, fullName ASC",
     )
@@ -226,6 +228,7 @@ interface PatientDao {
     @Query(
         "SELECT * FROM patients WHERE isArchived = 1 AND " +
             "(fullName LIKE '%' || :query || '%' OR primaryContact LIKE '%' || :query || '%' " +
+            "OR COALESCE(relativeName, '') LIKE '%' || :query || '%' " +
             "OR CAST(id AS TEXT) = :query) " +
             "ORDER BY fullName ASC",
     )

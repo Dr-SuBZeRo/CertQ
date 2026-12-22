@@ -135,4 +135,20 @@ object CertQMigrations {
             )
         }
     }
+
+    val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Expand patients with nullable Guardian/Relative and 6-field structured address columns.
+            // Preserve legacy `address` untouched without guessing how to split old values.
+            db.execSQL("ALTER TABLE `patients` ADD COLUMN `relativeName` TEXT")
+            db.execSQL("ALTER TABLE `patients` ADD COLUMN `relationshipType` TEXT")
+            db.execSQL("ALTER TABLE `patients` ADD COLUMN `customRelationship` TEXT")
+            db.execSQL("ALTER TABLE `patients` ADD COLUMN `street1` TEXT")
+            db.execSQL("ALTER TABLE `patients` ADD COLUMN `street2` TEXT")
+            db.execSQL("ALTER TABLE `patients` ADD COLUMN `city` TEXT")
+            db.execSQL("ALTER TABLE `patients` ADD COLUMN `state` TEXT")
+            db.execSQL("ALTER TABLE `patients` ADD COLUMN `pinCode` TEXT")
+            db.execSQL("ALTER TABLE `patients` ADD COLUMN `country` TEXT")
+        }
+    }
 }

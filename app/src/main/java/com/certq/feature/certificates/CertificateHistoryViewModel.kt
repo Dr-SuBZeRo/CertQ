@@ -16,9 +16,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -26,6 +29,13 @@ import javax.inject.Inject
 
 sealed interface HistoryUiEvent {
     data class Message(val text: String) : HistoryUiEvent
+}
+
+sealed interface CertificateDetailUiState {
+    data object Loading : CertificateDetailUiState
+    data class Loaded(val detail: IssuedCertificateDetail) : CertificateDetailUiState
+    data object NotFound : CertificateDetailUiState
+    data class Error(val message: String) : CertificateDetailUiState
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -62,6 +72,20 @@ class CertificateHistoryViewModel @Inject constructor(
 
     fun observeDetail(certificateId: Long): Flow<IssuedCertificateDetail?> =
         issuanceRepository.observeIssuedDetail(certificateId)
+
+    fun observeDetailState(certificateId: Long): Flow<CertificateDetailUiState> =
+        issuanceRepository.observeIssuedDetail(certificateId)
+            .map<IssuedCertificateDetail?, CertificateDetailUiState> { detail ->
+                if (detail != null) {
+                    CertificateDetailUiState.Loaded(detail)
+                } else {
+                    CertificateDetailUiState.NotFound
+                }
+            }
+            .onStart { emit(CertificateDetailUiState.Loading) }
+            .catch { err ->
+                emit(CertificateDetailUiState.Error(err.message ?: "Unable to load certificate details."))
+            }
 
     fun voidCertificate(certificateId: Long, reason: String) {
         viewModelScope.launch {

@@ -10,6 +10,7 @@ import com.certq.core.data.repository.PatientFilter
 import com.certq.core.data.repository.PatientRepository
 import com.certq.core.domain.validation.DobOrAgeMode
 import com.certq.core.domain.validation.PatientDobAgeHelper
+import com.certq.core.domain.validation.PatientRelationshipType
 import com.certq.core.domain.validation.PatientTitle
 import com.certq.core.domain.validation.PatientValidationResult
 import com.certq.core.domain.validation.PatientValidator
@@ -23,8 +24,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -46,10 +50,29 @@ class PatientViewModel @Inject constructor(
     private val _filter = MutableStateFlow(PatientFilter.ACTIVE)
     val filter: StateFlow<PatientFilter> = _filter.asStateFlow()
 
+    private val _isLoading = MutableStateFlow(true)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    private val _loadError = MutableStateFlow<String?>(null)
+    val loadError: StateFlow<String?> = _loadError.asStateFlow()
+
     val patients: StateFlow<List<PatientEntity>> = combine(_searchQuery, _filter) { query, filter ->
         query to filter
     }.flatMapLatest { (query, filter) ->
         repository.observePatients(query, filter)
+            .onStart {
+                _isLoading.value = true
+                _loadError.value = null
+            }
+            .onEach {
+                _isLoading.value = false
+                _loadError.value = null
+            }
+            .catch { err ->
+                _isLoading.value = false
+                _loadError.value = err.message ?: "Unable to load patient records."
+                emit(emptyList())
+            }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -98,6 +121,7 @@ class PatientViewModel @Inject constructor(
         clearAlternateContact: Boolean = false,
         clearMark1: Boolean = false,
         clearMark2: Boolean = false,
+        clearCustomRelationship: Boolean = false,
     ) {
         val curr = _errors.value
         _errors.value = curr.copy(
@@ -108,6 +132,7 @@ class PatientViewModel @Inject constructor(
             alternateContactError = if (clearAlternateContact) null else curr.alternateContactError,
             identificationMark1Error = if (clearMark1) null else curr.identificationMark1Error,
             identificationMark2Error = if (clearMark2) null else curr.identificationMark2Error,
+            customRelationshipError = if (clearCustomRelationship) null else curr.customRelationshipError,
         )
     }
 
@@ -122,9 +147,18 @@ class PatientViewModel @Inject constructor(
         primaryContact: String,
         alternateContact: String,
         gender: String?,
-        address: String,
+        address: String = "",
         identificationMark1: String,
         identificationMark2: String,
+        relativeName: String = "",
+        relationshipType: PatientRelationshipType? = null,
+        customRelationship: String = "",
+        street1: String = "",
+        street2: String = "",
+        city: String = "",
+        state: String = "",
+        pinCode: String = "",
+        country: String = "",
         bypassDuplicateWarning: Boolean,
         onSaved: (Long) -> Unit,
     ) {
@@ -141,6 +175,9 @@ class PatientViewModel @Inject constructor(
             alternateContact = alternateContact,
             identificationMark1 = identificationMark1,
             identificationMark2 = identificationMark2,
+            relativeName = relativeName,
+            relationshipType = relationshipType,
+            customRelationship = customRelationship,
         )
         _errors.value = validation
         if (!validation.isValid) return
@@ -177,6 +214,15 @@ class PatientViewModel @Inject constructor(
                     gender = gender,
                     address = address,
                     alternateContact = alternateContact,
+                    relativeName = relativeName,
+                    relationshipType = relationshipType,
+                    customRelationship = customRelationship,
+                    street1 = street1,
+                    street2 = street2,
+                    city = city,
+                    state = state,
+                    pinCode = pinCode,
+                    country = country,
                 )
                 _duplicateMatches.value = emptyList()
                 _events.tryEmit(

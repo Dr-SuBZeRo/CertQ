@@ -4,6 +4,7 @@ import com.certq.core.data.local.entity.DepartmentEntity
 import com.certq.core.data.local.entity.DoctorEntity
 import com.certq.core.data.local.entity.InstituteEntity
 import com.certq.core.data.local.entity.PatientEntity
+import com.certq.core.domain.validation.PatientRelationshipType
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -71,7 +72,19 @@ data class PatientSnapshot(
     val gender: String? = null,
     val address: String? = null,
     val alternateContact: String? = null,
+    val relativeName: String? = null,
+    val relationshipType: String? = null,
+    val customRelationship: String? = null,
 ) {
+    fun resolvedRelationshipLabel(): String? {
+        if (relativeName.isNullOrBlank()) return null
+        return when (val relType = PatientRelationshipType.fromStored(relationshipType)) {
+            PatientRelationshipType.OTHER -> customRelationship?.trim()?.ifBlank { null } ?: relType.label
+            null -> null
+            else -> relType.label
+        }
+    }
+
     fun toJson(): String = JSONObject().apply {
         put("id", id)
         put("title", title)
@@ -83,6 +96,9 @@ data class PatientSnapshot(
         put("gender", gender ?: "")
         put("address", address ?: "")
         put("alternateContact", alternateContact ?: "")
+        put("relativeName", relativeName ?: "")
+        put("relationshipType", relationshipType ?: "")
+        put("customRelationship", customRelationship ?: "")
     }.toString()
 
     companion object {
@@ -97,6 +113,9 @@ data class PatientSnapshot(
             gender = e.gender,
             address = e.address,
             alternateContact = e.alternateContact,
+            relativeName = e.relativeName,
+            relationshipType = e.relationshipType,
+            customRelationship = e.customRelationship,
         )
 
         fun fromJson(json: String?): PatientSnapshot? {
@@ -114,6 +133,9 @@ data class PatientSnapshot(
                     gender = o.optString("gender").ifBlank { null },
                     address = o.optString("address").ifBlank { null },
                     alternateContact = o.optString("alternateContact").ifBlank { null },
+                    relativeName = o.optString("relativeName").ifBlank { null },
+                    relationshipType = o.optString("relationshipType").ifBlank { null },
+                    customRelationship = o.optString("customRelationship").ifBlank { null },
                 )
             }.getOrNull()
         }

@@ -774,9 +774,15 @@ object CertificateWordingRenderer {
                     }
                 }
 
-                if (payload.guardianName.isNotBlank()) {
-                    val relation = payload.guardianRelation.trim().ifBlank { "Parent / Guardian" }
-                    addStyled { append("Parent / Guardian recorded: ${payload.guardianName.trim()} ($relation).") }
+                val resolvedGuardianName = context.patient.relativeName?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: payload.guardianName.trim().takeIf { it.isNotEmpty() }
+                if (resolvedGuardianName != null) {
+                    val relation = if (!context.patient.relativeName.isNullOrBlank()) {
+                        context.patient.resolvedRelationshipLabel() ?: "Parent / Guardian"
+                    } else {
+                        payload.guardianRelation.trim().ifBlank { "Parent / Guardian" }
+                    }
+                    addStyled { append("$relation: $resolvedGuardianName.") }
                 }
                 payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let {
                     addStyled { append(ensurePeriod(it)) }

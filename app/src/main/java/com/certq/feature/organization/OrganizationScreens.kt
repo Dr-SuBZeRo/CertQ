@@ -1,14 +1,17 @@
 package com.certq.feature.organization
 
-import android.content.Context
-import android.net.Uri
+import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -19,28 +22,25 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.RadioButton
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
-import com.certq.core.domain.model.LetterheadDesign
-import com.certq.core.pdf.InstituteAssetKind
-import com.certq.core.pdf.InstituteMediaAssetManager
-import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Business
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocalHospital
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,42 +48,71 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.certq.core.data.local.entity.DepartmentEntity
+import com.certq.core.data.local.entity.DoctorEntity
 import com.certq.core.data.local.entity.InstituteEntity
 import com.certq.core.data.repository.ActiveInstituteState
-import com.certq.core.designsystem.component.CertQCard
-import com.certq.core.designsystem.component.CertQEmptyState
-import com.certq.core.designsystem.component.CertQFormTextField
+import com.certq.core.designsystem.component.BentoActionDock
+import com.certq.core.designsystem.component.BentoCard
+import com.certq.core.designsystem.component.BentoConfirmationDialog
+import com.certq.core.designsystem.component.BentoDropdownField
+import com.certq.core.designsystem.component.BentoEmptyState
+import com.certq.core.designsystem.component.BentoErrorBanner
+import com.certq.core.designsystem.component.BentoExpandableCard
+import com.certq.core.designsystem.component.BentoFilterChip
+import com.certq.core.designsystem.component.BentoIconContainer
+import com.certq.core.designsystem.component.BentoKeyValueRow
+import com.certq.core.designsystem.component.BentoPrimaryButton
+import com.certq.core.designsystem.component.BentoResponsiveRow
+import com.certq.core.designsystem.component.BentoSearchField
+import com.certq.core.designsystem.component.BentoSecondaryButton
+import com.certq.core.designsystem.component.BentoTopBar
+import com.certq.core.designsystem.component.BentoTextField
 import com.certq.core.designsystem.component.CertQGhostButton
 import com.certq.core.designsystem.component.CertQInfoPanel
-import com.certq.core.designsystem.component.CertQListRow
-import com.certq.core.designsystem.component.CertQOverflowAction
-import com.certq.core.designsystem.component.CertQPrimaryButton
-import com.certq.core.designsystem.component.CertQSecondaryButton
 import com.certq.core.designsystem.component.CertQStatusBadge
 import com.certq.core.designsystem.component.InfoPanelTone
 import com.certq.core.designsystem.component.StatusBadgeTone
 import com.certq.core.designsystem.theme.CertQSpacing
 import com.certq.core.designsystem.theme.CertQTheme
+import com.certq.core.domain.model.AddressFormatter
+import com.certq.core.domain.model.DoctorNameFormatter
+import com.certq.core.domain.model.LetterheadDesign
+import com.certq.core.domain.model.StructuredAddress
+import com.certq.core.pdf.InstituteAssetKind
+import com.certq.core.pdf.InstituteMediaAssetManager
+import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class OrganizationListTab(val label: String) {
+    ACTIVE("Active"),
+    ARCHIVED("Archived"),
+}
+
 @Composable
 fun InstituteListScreen(
     viewModel: OrganizationViewModel,
@@ -93,12 +122,14 @@ fun InstituteListScreen(
     onEditInstitute: (Long) -> Unit,
 ) {
     val institutes by viewModel.institutes.collectAsStateWithLifecycle()
+    val archivedInstitutes by viewModel.archivedInstitutes.collectAsStateWithLifecycle()
     val searchQuery by viewModel.instituteSearchQuery.collectAsStateWithLifecycle()
     val activeState by viewModel.activeInstituteState.collectAsStateWithLifecycle()
     val activeId = (activeState as? ActiveInstituteState.Active)?.institute?.id
     val ext = CertQTheme.colors
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var selectedTab by rememberSaveable { mutableStateOf(OrganizationListTab.ACTIVE) }
     var pendingDraftSwitch by remember { mutableStateOf<OrganizationUiEvent.ConfirmDraftSwitch?>(null) }
     var pendingArchive by remember { mutableStateOf<InstituteEntity?>(null) }
 
@@ -112,151 +143,233 @@ fun InstituteListScreen(
         }
     }
 
+    val displayed = if (selectedTab == OrganizationListTab.ACTIVE) {
+        institutes
+    } else {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) archivedInstitutes
+        else archivedInstitutes.filter {
+            it.name.contains(q, ignoreCase = true) ||
+                it.city.contains(q, ignoreCase = true) ||
+                it.contactNumber.contains(q, ignoreCase = true)
+        }
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Institutes", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
+            BentoTopBar(
+                title = "Institutes",
+                subtitle = "Clinics, hospitals, and solo practices",
+                onBack = onBack,
+            )
+        },
+        bottomBar = {
+            BentoActionDock(
+                primaryText = "Add Institute",
+                onPrimaryClick = onAddInstitute,
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
-                .imePadding()
-                .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.medium),
-            verticalArrangement = Arrangement.spacedBy(CertQSpacing.medium),
+                .imePadding(),
+            contentPadding = PaddingValues(
+                start = CertQSpacing.screenHorizontalMargin,
+                end = CertQSpacing.screenHorizontalMargin,
+                top = CertQSpacing.medium,
+                bottom = 96.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(CertQSpacing.bentoGap),
         ) {
-            CertQFormTextField(
-                value = searchQuery,
-                onValueChange = viewModel::updateInstituteSearch,
-                label = "Search institutes",
-                imeAction = ImeAction.Done,
-            )
-
-            if (activeState is ActiveInstituteState.Unavailable) {
-                CertQInfoPanel(
-                    title = "Active Institute Unavailable",
-                    body = "The previously selected institute is archived or missing. Select an active institute below.",
-                    tone = InfoPanelTone.WARNING,
-                )
-            }
-
-            if (institutes.isEmpty()) {
-                Box(modifier = Modifier.weight(1f)) {
-                    CertQEmptyState(
-                        title = if (searchQuery.isBlank()) "No Institutes Configured" else "No Matching Institutes",
-                        body = if (searchQuery.isBlank()) {
-                            "Add a clinic, hospital, or solo practice to associate doctors, departments, and certificates."
-                        } else {
-                            "Try a different name, address, or contact number."
-                        },
-                        icon = Icons.Rounded.Business,
+            item(key = "institute_search_and_filters") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BentoSearchField(
+                        query = searchQuery,
+                        onQueryChange = viewModel::updateInstituteSearch,
+                        placeholder = "Search institutes by name, city, or phone",
                     )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                ) {
-                    item { HorizontalDivider(color = ext.subtleBorder) }
-                    items(institutes.size, key = { institutes[it].id }) { index ->
-                        val institute = institutes[index]
-                        val isCurrentActive = institute.id == activeId
-                        Column {
-                            CertQListRow(
-                                title = institute.name,
-                                subtitle = buildString {
-                                    append(institute.address)
-                                    append(" · ")
-                                    append(institute.contactNumber)
-                                    if (isCurrentActive) append(" · Active")
-                                },
-                                leadingIcon = Icons.Rounded.LocalHospital,
-                                overflowActions = listOfNotNull(
-                                    if (!isCurrentActive) {
-                                        CertQOverflowAction("Set as Active") {
-                                            viewModel.requestSetActiveInstitute(institute)
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                    CertQOverflowAction("View Details") { onOpenDetails(institute.id) },
-                                    CertQOverflowAction("Edit") { onEditInstitute(institute.id) },
-                                    CertQOverflowAction("Archive") { pendingArchive = institute },
-                                ),
-                                onClick = { onOpenDetails(institute.id) },
-                                showDivider = true,
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OrganizationListTab.entries.forEach { tab ->
+                            val count = if (tab == OrganizationListTab.ACTIVE) institutes.size else archivedInstitutes.size
+                            BentoFilterChip(
+                                label = "${tab.label} ($count)",
+                                selected = selectedTab == tab,
+                                onClick = { selectedTab = tab },
                             )
                         }
                     }
                 }
             }
 
-            CertQPrimaryButton(
-                text = "Add Institute",
-                onClick = onAddInstitute,
-                leadingIcon = Icons.Rounded.Add,
-            )
+            if (activeState is ActiveInstituteState.Unavailable) {
+                item(key = "active_institute_unavailable") {
+                    CertQInfoPanel(
+                        title = "Active Institute Unavailable",
+                        body = "The previously selected institute is archived or missing. Select an active institute below.",
+                        tone = InfoPanelTone.WARNING,
+                    )
+                }
+            }
+
+            if (displayed.isEmpty()) {
+                item(key = "institute_empty_state") {
+                    BentoEmptyState(
+                        title = when {
+                            selectedTab == OrganizationListTab.ARCHIVED -> "No Archived Institutes"
+                            searchQuery.isBlank() -> "No Institutes Configured"
+                            else -> "No Matching Institutes"
+                        },
+                        body = when {
+                            selectedTab == OrganizationListTab.ARCHIVED ->
+                                "Archived institutes appear here and can be restored without losing historical certificates."
+                            searchQuery.isBlank() ->
+                                "Add a clinic, hospital, or solo practice to associate doctors, departments, and certificates."
+                            else ->
+                                "Try a different name, city, or contact number."
+                        },
+                        icon = Icons.Rounded.Business,
+                    )
+                }
+            } else {
+                items(displayed, key = { it.id }) { institute ->
+                    val isCurrentActive = institute.id == activeId
+                    BentoCard(
+                        onClick = { onOpenDetails(institute.id) },
+                        containerColor = if (isCurrentActive) ext.heroSurface else MaterialTheme.colorScheme.surface,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            BentoIconContainer(icon = Icons.Rounded.LocalHospital)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = institute.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = AddressFormatter.formatCanonical(
+                                        streetAddressLine1 = institute.streetAddressLine1.ifBlank { institute.address },
+                                        streetAddressLine2 = institute.streetAddressLine2 ?: "",
+                                        city = institute.city,
+                                        stateOrProvince = institute.stateOrProvince,
+                                        postalCode = institute.postalCode,
+                                        country = institute.country,
+                                        legacyFallback = institute.address,
+                                    ).replace("\n", ", "),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ext.mutedText,
+                                )
+                            }
+                            CertQStatusBadge(
+                                label = when {
+                                    institute.isArchived -> "Archived"
+                                    isCurrentActive -> "Active"
+                                    else -> "Inactive"
+                                },
+                                tone = when {
+                                    institute.isArchived -> StatusBadgeTone.DISABLED
+                                    isCurrentActive -> StatusBadgeTone.ENABLED
+                                    else -> StatusBadgeTone.UNAVAILABLE
+                                },
+                            )
+                        }
+
+                        BentoResponsiveRow(
+                            first = { mod ->
+                                BentoKeyValueRow(
+                                    label = "Contact",
+                                    value = institute.contactNumber,
+                                    modifier = mod,
+                                )
+                            },
+                            second = { mod ->
+                                BentoKeyValueRow(
+                                    label = "Letterhead",
+                                    value = LetterheadDesign.fromId(institute.letterheadId).displayName,
+                                    modifier = mod,
+                                )
+                            },
+                        )
+
+                        HorizontalDivider(color = ext.subtleBorder.copy(alpha = 0.6f))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!institute.isArchived && !isCurrentActive) {
+                                CertQGhostButton(
+                                    text = "Set Active",
+                                    onClick = { viewModel.requestSetActiveInstitute(institute) },
+                                    leadingIcon = Icons.Rounded.CheckCircle,
+                                )
+                            }
+                            CertQGhostButton(
+                                text = "Edit",
+                                onClick = { onEditInstitute(institute.id) },
+                                leadingIcon = Icons.Rounded.Edit,
+                            )
+                            if (institute.isArchived) {
+                                CertQGhostButton(
+                                    text = "Restore",
+                                    onClick = { viewModel.restoreInstitute(institute.id) },
+                                    leadingIcon = Icons.Rounded.Restore,
+                                )
+                            } else {
+                                CertQGhostButton(
+                                    text = "Archive",
+                                    onClick = { pendingArchive = institute },
+                                    leadingIcon = Icons.Rounded.Archive,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
     pendingDraftSwitch?.let { prompt ->
-        AlertDialog(
-            onDismissRequest = { pendingDraftSwitch = null },
-            title = { Text("Switch Active Institute?") },
-            text = {
-                Text(
-                    "You have ${prompt.draftCount} unfinished certificate draft(s) under ${prompt.currentInstituteName}. Existing drafts will remain linked to their original institute, and new certificates will use ${prompt.targetInstituteName}.",
-                )
+        BentoConfirmationDialog(
+            title = "Switch Active Institute?",
+            message = "You have ${prompt.draftCount} unfinished certificate draft(s) under ${prompt.currentInstituteName}. Existing drafts remain linked to their original institute, and new certificates will use ${prompt.targetInstituteName}.",
+            confirmText = "Switch Institute",
+            onConfirm = {
+                viewModel.confirmSetActiveInstitute(prompt.targetInstituteId, prompt.targetInstituteName)
+                pendingDraftSwitch = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.confirmSetActiveInstitute(prompt.targetInstituteId, prompt.targetInstituteName)
-                        pendingDraftSwitch = null
-                    },
-                ) {
-                    Text("Switch Institute")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDraftSwitch = null }) { Text("Cancel") }
-            },
+            onDismiss = { pendingDraftSwitch = null },
         )
     }
 
     pendingArchive?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingArchive = null },
-            title = { Text("Archive ${target.name}?") },
-            text = {
-                Text("Archiving hides this institute from new workflows while preserving all previously issued certificates and historical records.")
+        BentoConfirmationDialog(
+            title = "Archive ${target.name}?",
+            message = "Archiving hides this institute from new workflows while preserving all previously issued certificates and historical records.",
+            confirmText = "Archive",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.archiveInstitute(target.id)
+                pendingArchive = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.archiveInstitute(target.id)
-                        pendingArchive = null
-                    },
-                ) {
-                    Text("Archive")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingArchive = null }) { Text("Cancel") }
-            },
+            onDismiss = { pendingArchive = null },
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddEditInstituteScreen(
     instituteId: Long?,
@@ -276,7 +389,7 @@ fun AddEditInstituteScreen(
     var city by rememberSaveable { mutableStateOf("") }
     var stateOrProvince by rememberSaveable { mutableStateOf("") }
     var postalCode by rememberSaveable { mutableStateOf("") }
-    var country by rememberSaveable { mutableStateOf("India") }
+    var country by rememberSaveable { mutableStateOf(StructuredAddress.DEFAULT_COUNTRY) }
     var contact by rememberSaveable { mutableStateOf("") }
     var hfrId by rememberSaveable { mutableStateOf("") }
     var ceaNumber by rememberSaveable { mutableStateOf("") }
@@ -284,7 +397,12 @@ fun AddEditInstituteScreen(
     var website by rememberSaveable { mutableStateOf("") }
     var logoPath by rememberSaveable { mutableStateOf<String?>(null) }
     var customHeaderPath by rememberSaveable { mutableStateOf<String?>(null) }
-    var letterheadId by rememberSaveable { mutableStateOf(LetterheadDesign.CLINICAL_BLUE.id) }
+    var letterheadId by rememberSaveable { mutableIntStateOf(LetterheadDesign.CLINICAL_BLUE.id) }
+
+    var optionalExpanded by rememberSaveable { mutableStateOf(false) }
+    var brandingExpanded by rememberSaveable { mutableStateOf(false) }
+    var assetValidationError by rememberSaveable { mutableStateOf<String?>(null) }
+    var showArchiveDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(instituteId) {
         viewModel.resetInstituteErrors()
@@ -296,7 +414,7 @@ fun AddEditInstituteScreen(
                 city = existing.city
                 stateOrProvince = existing.stateOrProvince
                 postalCode = existing.postalCode
-                country = existing.country.ifBlank { "India" }
+                country = existing.country.ifBlank { StructuredAddress.DEFAULT_COUNTRY }
                 contact = existing.contactNumber
                 hfrId = existing.hfrId ?: ""
                 ceaNumber = existing.ceaNumber ?: ""
@@ -305,6 +423,14 @@ fun AddEditInstituteScreen(
                 logoPath = existing.logoPath
                 customHeaderPath = existing.customHeaderPath
                 letterheadId = LetterheadDesign.fromId(existing.letterheadId).id
+                if (!existing.hfrId.isNullOrBlank() || !existing.ceaNumber.isNullOrBlank() ||
+                    !existing.email.isNullOrBlank() || !existing.website.isNullOrBlank()
+                ) {
+                    optionalExpanded = true
+                }
+                if (existing.logoPath != null || existing.customHeaderPath != null) {
+                    brandingExpanded = true
+                }
             }
             loaded = true
         }
@@ -312,317 +438,457 @@ fun AddEditInstituteScreen(
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
-            if (event is OrganizationUiEvent.SavedAndNavigateBack) {
-                onBack()
+            when (event) {
+                OrganizationUiEvent.SavedAndNavigateBack -> onBack()
+                is OrganizationUiEvent.Message -> snackbarHostState.showSnackbar(event.text)
+                else -> Unit
             }
         }
     }
 
-    val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             InstituteMediaAssetManager.importFromUri(context, uri, InstituteAssetKind.LOGO)
-                .onSuccess { logoPath = it }
+                .onSuccess {
+                    logoPath = it
+                    assetValidationError = null
+                }
                 .onFailure { err ->
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar(err.message ?: "Invalid logo image.")
-                    }
+                    val msg = err.message ?: "Invalid logo image."
+                    assetValidationError = msg
+                    coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                 }
         }
     }
-    val headerPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val headerPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             InstituteMediaAssetManager.importFromUri(context, uri, InstituteAssetKind.CUSTOM_HEADER)
-                .onSuccess { customHeaderPath = it }
+                .onSuccess {
+                    customHeaderPath = it
+                    assetValidationError = null
+                }
                 .onFailure { err ->
-                    coroutineScope.launch {
-                        snackbarHostState.showSnackbar(err.message ?: "Invalid custom header image.")
-                    }
+                    val msg = err.message ?: "Invalid custom letterhead header image."
+                    assetValidationError = msg
+                    coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                 }
         }
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        if (instituteId == null) "Add Institute" else "Edit Institute",
-                        style = MaterialTheme.typography.titleLarge,
+            BentoTopBar(
+                title = if (instituteId == null) "Add Institute" else "Edit Institute",
+                subtitle = "Clinic, hospital, or solo practice details",
+                onBack = onBack,
+            )
+        },
+        bottomBar = {
+            BentoActionDock(
+                primaryText = if (instituteId == null) "Save Institute" else "Save Changes",
+                onPrimaryClick = {
+                    viewModel.saveInstitute(
+                        existingId = instituteId,
+                        name = name,
+                        contactNumber = contact,
+                        hfrId = hfrId,
+                        ceaNumber = ceaNumber,
+                        email = email,
+                        website = website,
+                        logoPath = logoPath,
+                        customHeaderPath = customHeaderPath,
+                        letterheadId = letterheadId,
+                        streetAddressLine1 = streetAddressLine1,
+                        streetAddressLine2 = streetAddressLine2,
+                        city = city,
+                        stateOrProvince = stateOrProvince,
+                        postalCode = postalCode,
+                        country = country,
                     )
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
+                secondaryText = "Cancel",
+                onSecondaryClick = onBack,
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
-                .imePadding(),
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.medium),
+            verticalArrangement = Arrangement.spacedBy(CertQSpacing.bentoGap),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.large),
-                verticalArrangement = Arrangement.spacedBy(CertQSpacing.large),
+            // 1. Institute Details Card (matches onboarding Institute Setup)
+            BentoCard(
+                eyebrow = "Practice Identity",
+                title = "Institute Details",
+                subtitle = "Appears on certificate letterheads and patient records.",
+                icon = Icons.Rounded.LocalHospital,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                    Text("Mandatory Information", style = MaterialTheme.typography.titleMedium)
-                    CertQFormTextField(
-                        value = name,
-                        onValueChange = {
-                            name = it
-                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(name = true)
-                        },
-                        label = "Institute / Clinic Name *",
-                        errorMessage = errors.nameError,
-                        imeAction = ImeAction.Next,
-                    )
-                    CertQFormTextField(
-                        value = streetAddressLine1,
-                        onValueChange = {
-                            streetAddressLine1 = it
-                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(line1 = true)
-                        },
-                        label = "Street Address Line 1 *",
-                        errorMessage = errors.streetAddressLine1Error,
-                        imeAction = ImeAction.Next,
-                    )
-                    CertQFormTextField(
-                        value = streetAddressLine2,
-                        onValueChange = { streetAddressLine2 = it },
-                        label = "Street Address Line 2 (Optional)",
-                        imeAction = ImeAction.Next,
-                    )
-                    CertQFormTextField(
-                        value = city,
-                        onValueChange = {
-                            city = it
-                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(city = true)
-                        },
-                        label = "City *",
-                        errorMessage = errors.cityError,
-                        imeAction = ImeAction.Next,
-                    )
-                    CertQFormTextField(
-                        value = stateOrProvince,
-                        onValueChange = {
-                            stateOrProvince = it
-                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(state = true)
-                        },
-                        label = "State / Province *",
-                        errorMessage = errors.stateOrProvinceError,
-                        imeAction = ImeAction.Next,
-                    )
-                    CertQFormTextField(
-                        value = postalCode,
-                        onValueChange = {
-                            postalCode = it
-                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(postal = true)
-                        },
-                        label = "Postal / ZIP Code *",
-                        errorMessage = errors.postalCodeError,
-                        imeAction = ImeAction.Next,
-                    )
-                    CertQFormTextField(
-                        value = country,
-                        onValueChange = {
-                            country = it
-                            if (it.isNotBlank()) viewModel.clearInstituteFieldError(country = true)
-                        },
-                        label = "Country *",
-                        errorMessage = errors.countryError,
-                        imeAction = ImeAction.Next,
-                    )
-                    CertQFormTextField(
-                        value = contact,
-                        onValueChange = {
-                            contact = it
-                            if (it.count { ch -> ch.isDigit() } >= 6) {
-                                viewModel.clearInstituteFieldError(contact = true)
-                            }
-                        },
-                        label = "Primary Contact Number *",
-                        errorMessage = errors.contactError,
-                        imeAction = ImeAction.Next,
-                        keyboardType = KeyboardType.Phone,
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                    Text("Optional Registration & Contact", style = MaterialTheme.typography.titleMedium)
-                    CertQFormTextField(
-                        value = hfrId,
-                        onValueChange = { hfrId = it },
-                        label = "ABDM HFR ID (Optional)",
-                        imeAction = ImeAction.Next,
-                    )
-                    CertQFormTextField(
-                        value = ceaNumber,
-                        onValueChange = { ceaNumber = it },
-                        label = "CEA Registration Number (Optional)",
-                        imeAction = ImeAction.Next,
-                    )
-                    CertQFormTextField(
-                        value = email,
-                        onValueChange = {
-                            email = it
-                            viewModel.clearInstituteFieldError(email = true)
-                        },
-                        label = "Email (Optional)",
-                        errorMessage = errors.emailError,
-                        imeAction = ImeAction.Next,
-                        keyboardType = KeyboardType.Email,
-                    )
-                    CertQFormTextField(
-                        value = website,
-                        onValueChange = {
-                            website = it
-                            viewModel.clearInstituteFieldError(website = true)
-                        },
-                        label = "Website (Optional)",
-                        errorMessage = errors.websiteError,
-                        imeAction = ImeAction.Done,
-                        keyboardType = KeyboardType.Uri,
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                    Text("PDF Letterhead Design", style = MaterialTheme.typography.titleMedium)
-                    LetterheadDesign.entries.forEach { design ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { letterheadId = design.id }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = letterheadId == design.id,
-                                onClick = { letterheadId = design.id },
-                            )
-                            Column(modifier = Modifier.padding(start = CertQSpacing.small)) {
-                                Text(text = design.displayName, style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    text = design.description,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = ext.mutedText,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                    Text("Optional Branding Assets (PNG/JPEG, max 5 MB)", style = MaterialTheme.typography.titleMedium)
-                    AssetPickerRow(
-                        label = "Institute Logo",
-                        path = logoPath,
-                        onPick = { logoPicker.launch("image/*") },
-                        onClear = { logoPath = null },
-                        mutedColor = ext.mutedText,
-                    )
-                    AssetPickerRow(
-                        label = "Custom Letterhead Header",
-                        path = customHeaderPath,
-                        onPick = { headerPicker.launch("image/*") },
-                        onClear = { customHeaderPath = null },
-                        mutedColor = ext.mutedText,
-                    )
-                }
-
-                CertQPrimaryButton(
-                    text = if (instituteId == null) "Save Institute" else "Save Changes",
-                    onClick = {
-                        viewModel.saveInstitute(
-                            existingId = instituteId,
-                            name = name,
-                            contactNumber = contact,
-                            hfrId = hfrId,
-                            ceaNumber = ceaNumber,
-                            email = email,
-                            website = website,
-                            logoPath = logoPath,
-                            customHeaderPath = customHeaderPath,
-                            letterheadId = letterheadId,
-                            streetAddressLine1 = streetAddressLine1,
-                            streetAddressLine2 = streetAddressLine2,
-                            city = city,
-                            stateOrProvince = stateOrProvince,
-                            postalCode = postalCode,
-                            country = country,
+                BentoTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        if (it.isNotBlank()) viewModel.clearInstituteFieldError(name = true)
+                    },
+                    label = "Institute / Clinic Name",
+                    placeholder = "Example: Sri Sai Medical Centre",
+                    isRequired = true,
+                    isValid = name.trim().isNotEmpty() && errors.nameError == null,
+                    errorMessage = errors.nameError,
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Next,
+                )
+                BentoTextField(
+                    value = streetAddressLine1,
+                    onValueChange = {
+                        streetAddressLine1 = it
+                        if (it.isNotBlank()) viewModel.clearInstituteFieldError(line1 = true)
+                    },
+                    label = "Street Address Line 1",
+                    placeholder = "Example: 42 Gandhi Road, Near Bus Stand",
+                    isRequired = true,
+                    isValid = streetAddressLine1.trim().isNotEmpty() && errors.streetAddressLine1Error == null,
+                    errorMessage = errors.streetAddressLine1Error,
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Next,
+                )
+                BentoTextField(
+                    value = streetAddressLine2,
+                    onValueChange = { streetAddressLine2 = it },
+                    label = "Street Address Line 2 (Optional)",
+                    placeholder = "Landmark, floor, or block",
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Next,
+                )
+                BentoResponsiveRow(
+                    first = { mod ->
+                        BentoTextField(
+                            value = city,
+                            onValueChange = {
+                                city = it
+                                if (it.isNotBlank()) viewModel.clearInstituteFieldError(city = true)
+                            },
+                            label = "City",
+                            isRequired = true,
+                            isValid = city.trim().isNotEmpty() && errors.cityError == null,
+                            errorMessage = errors.cityError,
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next,
+                            modifier = mod,
+                        )
+                    },
+                    second = { mod ->
+                        BentoTextField(
+                            value = stateOrProvince,
+                            onValueChange = {
+                                stateOrProvince = it
+                                if (it.isNotBlank()) viewModel.clearInstituteFieldError(state = true)
+                            },
+                            label = "State / Province",
+                            isRequired = true,
+                            isValid = stateOrProvince.trim().isNotEmpty() && errors.stateOrProvinceError == null,
+                            errorMessage = errors.stateOrProvinceError,
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next,
+                            modifier = mod,
                         )
                     },
                 )
+                BentoResponsiveRow(
+                    first = { mod ->
+                        BentoTextField(
+                            value = postalCode,
+                            onValueChange = {
+                                postalCode = it
+                                if (it.isNotBlank()) viewModel.clearInstituteFieldError(postal = true)
+                            },
+                            label = "Postal / ZIP Code",
+                            isRequired = true,
+                            isValid = postalCode.trim().isNotEmpty() && errors.postalCodeError == null,
+                            errorMessage = errors.postalCodeError,
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Next,
+                            modifier = mod,
+                        )
+                    },
+                    second = { mod ->
+                        BentoTextField(
+                            value = country,
+                            onValueChange = {
+                                country = it
+                                if (it.isNotBlank()) viewModel.clearInstituteFieldError(country = true)
+                            },
+                            label = "Country",
+                            isRequired = true,
+                            isValid = country.trim().isNotEmpty() && errors.countryError == null,
+                            errorMessage = errors.countryError,
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next,
+                            modifier = mod,
+                        )
+                    },
+                )
+                BentoTextField(
+                    value = contact,
+                    onValueChange = {
+                        contact = it
+                        if (it.count { ch -> ch.isDigit() } >= 6) {
+                            viewModel.clearInstituteFieldError(contact = true)
+                        }
+                    },
+                    label = "Primary Contact Number",
+                    placeholder = "Example: +91 98765 43210",
+                    isRequired = true,
+                    isValid = contact.count { it.isDigit() } >= 6 && errors.contactError == null,
+                    errorMessage = errors.contactError,
+                    keyboardType = KeyboardType.Phone,
+                    imeAction = ImeAction.Next,
+                )
             }
+
+            // 2. Optional Registration & Contact Accordion
+            BentoExpandableCard(
+                title = "Optional Registration & Contact",
+                subtitle = "HFR ID, Clinical Establishments Act registration, email, and website",
+                icon = Icons.Rounded.Badge,
+                expanded = optionalExpanded,
+                onToggle = { optionalExpanded = !optionalExpanded },
+            ) {
+                BentoResponsiveRow(
+                    first = { mod ->
+                        BentoTextField(
+                            value = hfrId,
+                            onValueChange = { hfrId = it },
+                            label = "ABDM HFR ID (Optional)",
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Next,
+                            modifier = mod,
+                        )
+                    },
+                    second = { mod ->
+                        BentoTextField(
+                            value = ceaNumber,
+                            onValueChange = { ceaNumber = it },
+                            label = "CEA Reg. Number (Optional)",
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Next,
+                            modifier = mod,
+                        )
+                    },
+                )
+                BentoTextField(
+                    value = email,
+                    onValueChange = {
+                        email = it
+                        viewModel.clearInstituteFieldError(email = true)
+                    },
+                    label = "Email (Optional)",
+                    errorMessage = errors.emailError,
+                    keyboardType = KeyboardType.Email,
+                    capitalization = KeyboardCapitalization.None,
+                    imeAction = ImeAction.Next,
+                )
+                BentoTextField(
+                    value = website,
+                    onValueChange = {
+                        website = it
+                        viewModel.clearInstituteFieldError(website = true)
+                    },
+                    label = "Website (Optional)",
+                    errorMessage = errors.websiteError,
+                    keyboardType = KeyboardType.Uri,
+                    capitalization = KeyboardCapitalization.None,
+                    imeAction = ImeAction.Done,
+                )
+            }
+
+            // 3. PDF Letterhead Card
+            BentoCard(
+                eyebrow = "Document Styling",
+                title = "PDF Letterhead",
+                subtitle = "Applies to future certificates issued by this institute. Historical PDFs are never modified.",
+                icon = Icons.Rounded.Description,
+            ) {
+                val selectedDesign = LetterheadDesign.fromId(letterheadId)
+                BentoDropdownField(
+                    label = "Letterhead Design",
+                    selectedText = selectedDesign.displayName,
+                    options = LetterheadDesign.entries,
+                    optionLabel = { it.displayName },
+                    optionSubtitle = { it.description },
+                    onSelect = { letterheadId = it.id },
+                    supportingText = selectedDesign.description,
+                )
+            }
+
+            // 4. Optional Branding Assets Accordion
+            BentoExpandableCard(
+                title = "Optional Branding Assets",
+                subtitle = "PNG or JPEG up to 10 MB per asset (PNG transparency preserved)",
+                icon = Icons.Rounded.Image,
+                expanded = brandingExpanded,
+                onToggle = { brandingExpanded = !brandingExpanded },
+            ) {
+                if (!assetValidationError.isNullOrBlank()) {
+                    BentoErrorBanner(message = assetValidationError!!)
+                }
+                BentoAssetUploadSection(
+                    title = "Institute Logo",
+                    recommendedDimensions = "Recommended: 1024×1024 px (square PNG with transparent background)",
+                    path = logoPath,
+                    onChoose = {
+                        logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onRemove = { logoPath = null },
+                )
+                HorizontalDivider(color = ext.subtleBorder.copy(alpha = 0.6f))
+                BentoAssetUploadSection(
+                    title = "Custom Letterhead Header",
+                    recommendedDimensions = "Recommended: 1600×600 px (wide banner PNG or JPEG)",
+                    path = customHeaderPath,
+                    onChoose = {
+                        headerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onRemove = { customHeaderPath = null },
+                )
+            }
+
+            if (instituteId != null) {
+                BentoSecondaryButton(
+                    text = "Archive Institute",
+                    onClick = { showArchiveDialog = true },
+                    leadingIcon = Icons.Rounded.Archive,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+    if (showArchiveDialog && instituteId != null) {
+        BentoConfirmationDialog(
+            title = "Archive Institute?",
+            message = "Archiving hides this institute from new workflows while preserving all previously issued certificates and historical records.",
+            confirmText = "Archive",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.archiveInstitute(instituteId)
+                showArchiveDialog = false
+                onBack()
+            },
+            onDismiss = { showArchiveDialog = false },
+        )
     }
 }
 
 @Composable
-private fun AssetPickerRow(
-    label: String,
+internal fun BentoAssetUploadSection(
+    title: String,
+    recommendedDimensions: String,
     path: String?,
-    onPick: () -> Unit,
-    onClear: () -> Unit,
-    mutedColor: androidx.compose.ui.graphics.Color,
+    onChoose: () -> Unit,
+    onRemove: () -> Unit,
 ) {
     val context = LocalContext.current
+    val ext = CertQTheme.colors
     val thumbnail = remember(path) { InstituteMediaAssetManager.decodeThumbnail(context, path) }
-    Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+    val fileInfo = remember(path) {
+        path?.let { File(it) }?.takeIf { it.exists() }?.let { file ->
+            val kb = (file.length() / 1024.0).coerceAtLeast(1.0)
+            val sizeText = if (kb >= 1024.0) {
+                String.format(Locale.US, "%.2f MB", kb / 1024.0)
+            } else {
+                String.format(Locale.US, "%.0f KB", kb)
+            }
+            "${file.name} · $sizeText"
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = recommendedDimensions,
+            style = MaterialTheme.typography.bodyMedium,
+            color = ext.mutedText,
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small),
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.background)
+                    .border(1.dp, ext.subtleBorder, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center,
             ) {
                 if (thumbnail != null) {
                     Image(
                         bitmap = thumbnail.asImageBitmap(),
-                        contentDescription = "$label preview",
+                        contentDescription = "$title preview",
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(6.dp),
                     )
-                }
-                Column {
-                    Text(text = label, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        text = when {
-                            path == null -> "Not selected"
-                            thumbnail != null -> "Selected (${File(path).name})"
-                            else -> "Asset unavailable (${File(path).name})"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = mutedColor,
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Image,
+                        contentDescription = null,
+                        tint = ext.mutedText,
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                if (path != null) {
-                    CertQGhostButton(text = "Remove", onClick = onClear)
-                }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = fileInfo ?: if (path != null) "Asset unavailable" else "No image selected",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (fileInfo != null) MaterialTheme.colorScheme.onSurface else ext.mutedText,
+                )
+                Text(
+                    text = "PNG or JPEG · Max 10 MB",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.subtleText,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CertQGhostButton(
+                text = if (path != null) "Replace" else "Choose Image",
+                onClick = onChoose,
+                leadingIcon = Icons.Rounded.Image,
+            )
+            if (path != null) {
                 CertQGhostButton(
-                    text = if (path != null) "Change" else "Choose",
-                    onClick = onPick,
-                    leadingIcon = Icons.Rounded.Image,
+                    text = "Remove",
+                    onClick = onRemove,
+                    leadingIcon = Icons.Rounded.DeleteOutline,
                 )
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InstituteDetailsScreen(
     instituteId: Long,
@@ -638,6 +904,7 @@ fun InstituteDetailsScreen(
     val activeState by viewModel.activeInstituteState.collectAsStateWithLifecycle()
     val activeId = (activeState as? ActiveInstituteState.Active)?.institute?.id
     val ext = CertQTheme.colors
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     var pendingDraftSwitch by remember { mutableStateOf<OrganizationUiEvent.ConfirmDraftSwitch?>(null) }
@@ -657,13 +924,9 @@ fun InstituteDetailsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Institute Details", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
+            BentoTopBar(
+                title = "Institute Details",
+                onBack = onBack,
                 actions = {
                     IconButton(onClick = { onEditInstitute(instituteId) }) {
                         Icon(Icons.Rounded.Edit, contentDescription = "Edit Institute")
@@ -672,6 +935,7 @@ fun InstituteDetailsScreen(
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
         val data = details
         if (data == null) {
@@ -681,7 +945,7 @@ fun InstituteDetailsScreen(
                     .padding(innerPadding)
                     .padding(CertQSpacing.screenHorizontalMargin),
             ) {
-                CertQEmptyState(
+                BentoEmptyState(
                     title = "Institute Not Found",
                     body = "This institute record is unavailable.",
                     icon = Icons.Rounded.Business,
@@ -692,22 +956,49 @@ fun InstituteDetailsScreen(
 
         val inst = data.institute
         val isCurrentActive = inst.id == activeId
+        val logoThumb = remember(inst.logoPath) { InstituteMediaAssetManager.decodeThumbnail(context, inst.logoPath) }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.large),
-            verticalArrangement = Arrangement.spacedBy(CertQSpacing.large),
+                .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.medium),
+            verticalArrangement = Arrangement.spacedBy(CertQSpacing.bentoGap),
         ) {
-            CertQCard {
+            BentoCard(
+                containerColor = if (isCurrentActive) ext.heroSurface else MaterialTheme.colorScheme.surface,
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(text = inst.name, style = MaterialTheme.typography.titleLarge)
+                    if (logoThumb != null) {
+                        Image(
+                            bitmap = logoThumb.asImageBitmap(),
+                            contentDescription = "${inst.name} logo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(10.dp)),
+                        )
+                    } else {
+                        BentoIconContainer(icon = Icons.Rounded.LocalHospital, size = 44.dp, iconSize = 22.dp)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = inst.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = LetterheadDesign.fromId(inst.letterheadId).displayName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.interactiveAccent,
+                        )
+                    }
                     CertQStatusBadge(
                         label = when {
                             inst.isArchived -> "Archived"
@@ -721,83 +1012,107 @@ fun InstituteDetailsScreen(
                         },
                     )
                 }
-                HorizontalDivider(color = ext.subtleBorder)
-                Text(text = inst.address, style = MaterialTheme.typography.bodyLarge)
-                Text(text = "Contact: ${inst.contactNumber}", style = MaterialTheme.typography.bodyMedium, color = ext.mutedText)
-                if (!inst.email.isNullOrBlank()) {
-                    Text(text = "Email: ${inst.email}", style = MaterialTheme.typography.bodyMedium, color = ext.mutedText)
-                }
-                if (!inst.website.isNullOrBlank()) {
-                    Text(text = "Website: ${inst.website}", style = MaterialTheme.typography.bodyMedium, color = ext.mutedText)
-                }
-                if (!inst.hfrId.isNullOrBlank()) {
-                    Text(text = "HFR ID: ${inst.hfrId}", style = MaterialTheme.typography.bodyMedium, color = ext.mutedText)
-                }
-                if (!inst.ceaNumber.isNullOrBlank()) {
-                    Text(text = "CEA Reg: ${inst.ceaNumber}", style = MaterialTheme.typography.bodyMedium, color = ext.mutedText)
-                }
-                Text(
-                    text = "PDF Letterhead: ${LetterheadDesign.fromId(inst.letterheadId).displayName}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ext.mutedText,
+
+                HorizontalDivider(color = ext.subtleBorder.copy(alpha = 0.6f))
+
+                BentoKeyValueRow(
+                    label = "Address",
+                    value = AddressFormatter.formatCanonical(
+                        streetAddressLine1 = inst.streetAddressLine1.ifBlank { inst.address },
+                        streetAddressLine2 = inst.streetAddressLine2 ?: "",
+                        city = inst.city,
+                        stateOrProvince = inst.stateOrProvince,
+                        postalCode = inst.postalCode,
+                        country = inst.country,
+                        legacyFallback = inst.address,
+                    ),
                 )
+
+                BentoResponsiveRow(
+                    first = { mod -> BentoKeyValueRow("Contact", inst.contactNumber, mod) },
+                    second = { mod ->
+                        BentoKeyValueRow(
+                            "Email",
+                            inst.email?.takeIf { it.isNotBlank() } ?: "Not specified",
+                            mod,
+                        )
+                    },
+                )
+
+                if (!inst.hfrId.isNullOrBlank() || !inst.ceaNumber.isNullOrBlank()) {
+                    BentoResponsiveRow(
+                        first = { mod ->
+                            BentoKeyValueRow("HFR ID", inst.hfrId?.takeIf { it.isNotBlank() } ?: "—", mod)
+                        },
+                        second = { mod ->
+                            BentoKeyValueRow("CEA Reg.", inst.ceaNumber?.takeIf { it.isNotBlank() } ?: "—", mod)
+                        },
+                    )
+                }
             }
 
             if (!inst.isArchived && !isCurrentActive) {
-                CertQPrimaryButton(
+                BentoPrimaryButton(
                     text = "Set as Active Institute",
                     onClick = { viewModel.requestSetActiveInstitute(inst) },
                 )
             }
 
-            // Departments Section
-            Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Departments (${data.departments.size})",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    Row {
-                        CertQGhostButton(text = "Add", onClick = { onAddDepartment(inst.id) })
-                        CertQGhostButton(text = "Manage", onClick = { onManageDepartments(inst.id) })
-                    }
-                }
-                HorizontalDivider(color = ext.subtleBorder)
+            // Departments Card
+            BentoCard(
+                eyebrow = "Organization",
+                title = "Departments (${data.departments.size})",
+                icon = Icons.Rounded.AccountTree,
+            ) {
                 if (data.departments.isEmpty()) {
                     Text(
-                        text = "No departments created (departments are optional for solo practitioners and small clinics).",
+                        text = "No departments configured. Solo practices do not require departments.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ext.mutedText,
                     )
                 } else {
-                    data.departments.forEachIndexed { idx, dept ->
-                        CertQListRow(
-                            title = dept.name,
-                            leadingIcon = Icons.Rounded.FolderOpen,
-                            showDivider = idx < data.departments.lastIndex,
-                        )
+                    data.departments.forEach { dept ->
+                        val docCount = data.associations.count { it.departmentId == dept.id && it.isActive }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.background,
+                            border = BorderStroke(1.dp, ext.subtleBorder),
+                            onClick = { onManageDepartments(inst.id) },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = dept.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = "$docCount doctor(s)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ext.mutedText,
+                                )
+                            }
+                        }
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CertQGhostButton(text = "Add Department", onClick = { onAddDepartment(inst.id) }, leadingIcon = Icons.Rounded.Add)
+                    CertQGhostButton(text = "Manage All", onClick = { onManageDepartments(inst.id) })
                 }
             }
 
-            // Associated Doctors Section
-            Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Associated Doctors (${data.doctors.size})",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    CertQGhostButton(text = "Assign", onClick = { onAssignDoctor(inst.id) })
-                }
-                HorizontalDivider(color = ext.subtleBorder)
+            // Associated Doctors Card
+            BentoCard(
+                eyebrow = "Practitioners",
+                title = "Associated Doctors (${data.doctors.size})",
+                icon = Icons.Rounded.Badge,
+            ) {
                 if (data.doctors.isEmpty()) {
                     Text(
                         text = "No doctors associated with this institute yet.",
@@ -805,107 +1120,115 @@ fun InstituteDetailsScreen(
                         color = ext.mutedText,
                     )
                 } else {
-                    data.doctors.forEachIndexed { idx, doctor ->
-                        val assoc = data.associations.firstOrNull { it.doctorId == doctor.id }
-                        val deptName = assoc?.departmentId?.let { dId ->
-                            data.departments.firstOrNull { it.id == dId }?.name
+                    data.doctors.forEach { doc ->
+                        val deptName = data.associations
+                            .firstOrNull { it.doctorId == doc.id }
+                            ?.departmentId
+                            ?.let { dId -> data.departments.firstOrNull { it.id == dId }?.name }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.background,
+                            border = BorderStroke(1.dp, ext.subtleBorder),
+                            onClick = { onOpenDoctor(doc.id) },
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "${DoctorNameFormatter.formatDisplayName(doc.fullName)} · ${doc.qualification}",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(doc.medicalCouncil)
+                                        if (!deptName.isNullOrBlank()) append(" · $deptName")
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ext.mutedText,
+                                )
+                            }
                         }
-                        CertQListRow(
-                            title = doctor.fullName,
-                            subtitle = buildString {
-                                append(doctor.qualification)
-                                if (deptName != null) append(" · $deptName")
-                            },
-                            leadingIcon = Icons.Rounded.Person,
-                            onClick = { onOpenDoctor(doctor.id) },
-                            showDivider = idx < data.doctors.lastIndex,
-                        )
                     }
                 }
+                CertQGhostButton(
+                    text = "Assign Doctor",
+                    onClick = { onAssignDoctor(inst.id) },
+                    leadingIcon = Icons.Rounded.PersonAdd,
+                )
             }
 
-            if (!inst.isArchived) {
-                Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                    CertQSecondaryButton(
-                        text = "Archive Institute",
-                        onClick = { showArchiveDialog = true },
-                    )
-                    if (data.canHardDelete) {
-                        CertQGhostButton(
-                            text = "Delete Unused Institute",
-                            onClick = { showDeleteDialog = true },
-                        )
-                    }
-                }
+            // Lifecycle actions
+            if (inst.isArchived) {
+                BentoPrimaryButton(
+                    text = "Restore Institute",
+                    onClick = { viewModel.restoreInstitute(inst.id) },
+                    leadingIcon = Icons.Rounded.Restore,
+                )
+            } else {
+                BentoSecondaryButton(
+                    text = "Archive Institute",
+                    onClick = { showArchiveDialog = true },
+                    leadingIcon = Icons.Rounded.Archive,
+                )
             }
+            if (data.canHardDelete) {
+                CertQGhostButton(
+                    text = "Delete Unused Institute",
+                    onClick = { showDeleteDialog = true },
+                    leadingIcon = Icons.Rounded.DeleteOutline,
+                )
+            }
+            Spacer(modifier = Modifier.height(72.dp))
         }
     }
 
     pendingDraftSwitch?.let { prompt ->
-        AlertDialog(
-            onDismissRequest = { pendingDraftSwitch = null },
-            title = { Text("Switch Active Institute?") },
-            text = {
-                Text(
-                    "You have ${prompt.draftCount} unfinished certificate draft(s) under ${prompt.currentInstituteName}. Existing drafts remain with their original institute.",
-                )
+        BentoConfirmationDialog(
+            title = "Switch Active Institute?",
+            message = "You have ${prompt.draftCount} unfinished certificate draft(s) under ${prompt.currentInstituteName}. Existing drafts remain linked to their original institute.",
+            confirmText = "Switch Institute",
+            onConfirm = {
+                viewModel.confirmSetActiveInstitute(prompt.targetInstituteId, prompt.targetInstituteName)
+                pendingDraftSwitch = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.confirmSetActiveInstitute(prompt.targetInstituteId, prompt.targetInstituteName)
-                        pendingDraftSwitch = null
-                    },
-                ) {
-                    Text("Switch Institute")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDraftSwitch = null }) { Text("Cancel") }
-            },
+            onDismiss = { pendingDraftSwitch = null },
         )
     }
 
     if (showArchiveDialog) {
-        AlertDialog(
-            onDismissRequest = { showArchiveDialog = false },
-            title = { Text("Archive Institute?") },
-            text = { Text("Archiving hides this institute from new certificates while preserving historical records.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.archiveInstitute(instituteId)
-                        showArchiveDialog = false
-                    },
-                ) { Text("Archive") }
+        BentoConfirmationDialog(
+            title = "Archive Institute?",
+            message = "Archiving hides this institute from new workflows while preserving all historical certificates and snapshots.",
+            confirmText = "Archive",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.archiveInstitute(instituteId)
+                showArchiveDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = { showArchiveDialog = false }) { Text("Cancel") }
-            },
+            onDismiss = { showArchiveDialog = false },
         )
     }
 
     if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete Institute?") },
-            text = { Text("This institute has no linked certificates, departments, or doctors and can be safely deleted.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteInstituteIfSafe(instituteId)
-                        showDeleteDialog = false
-                    },
-                ) { Text("Delete") }
+        BentoConfirmationDialog(
+            title = "Delete Unused Institute?",
+            message = "This institute has no linked certificates, departments, or doctor associations. Permanently delete it?",
+            confirmText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.deleteInstituteIfSafe(instituteId)
+                showDeleteDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
-            },
+            onDismiss = { showDeleteDialog = false },
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DepartmentListScreen(
     instituteId: Long,
@@ -914,10 +1237,15 @@ fun DepartmentListScreen(
     onAddDepartment: () -> Unit,
     onEditDepartment: (Long) -> Unit,
 ) {
+    val details by viewModel.observeInstituteDetails(instituteId).collectAsStateWithLifecycle(initialValue = null)
     val departments by viewModel.observeDepartments(instituteId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val archivedDepartments by viewModel.observeArchivedDepartments(instituteId).collectAsStateWithLifecycle(initialValue = emptyList())
     val searchQuery by viewModel.departmentSearchQuery.collectAsStateWithLifecycle()
     val ext = CertQTheme.colors
     val snackbarHostState = remember { SnackbarHostState() }
+
+    var selectedTab by rememberSaveable { mutableStateOf(OrganizationListTab.ACTIVE) }
+    var selectedDepartmentId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingArchive by remember { mutableStateOf<DepartmentEntity?>(null) }
 
     LaunchedEffect(Unit) {
@@ -928,94 +1256,351 @@ fun DepartmentListScreen(
         }
     }
 
+    // Department Details & Associated Doctors management view
+    val selectedDept = selectedDepartmentId?.let { id ->
+        (departments + archivedDepartments).firstOrNull { it.id == id }
+    }
+    if (selectedDept != null && details != null) {
+        DepartmentDetailsContent(
+            department = selectedDept,
+            instituteDetails = details!!,
+            viewModel = viewModel,
+            onBack = { selectedDepartmentId = null },
+            onEdit = { onEditDepartment(selectedDept.id) },
+            onArchive = { pendingArchive = selectedDept },
+        )
+        pendingArchive?.let { dept ->
+            BentoConfirmationDialog(
+                title = "Archive ${dept.name}?",
+                message = "Archiving hides this department from new assignments while preserving historical certificate snapshots.",
+                confirmText = "Archive",
+                isDestructive = true,
+                onConfirm = {
+                    viewModel.archiveDepartment(dept.id)
+                    pendingArchive = null
+                    selectedDepartmentId = null
+                },
+                onDismiss = { pendingArchive = null },
+            )
+        }
+        return
+    }
+
+    val displayed = if (selectedTab == OrganizationListTab.ACTIVE) {
+        departments
+    } else {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) archivedDepartments
+        else archivedDepartments.filter { it.name.contains(q, ignoreCase = true) }
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Departments", style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
+            BentoTopBar(
+                title = "Departments",
+                subtitle = details?.institute?.name ?: "Institute departments",
+                onBack = onBack,
+            )
+        },
+        bottomBar = {
+            BentoActionDock(
+                primaryText = "Add Department",
+                onPrimaryClick = onAddDepartment,
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
-                .imePadding()
-                .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.medium),
-            verticalArrangement = Arrangement.spacedBy(CertQSpacing.medium),
+                .imePadding(),
+            contentPadding = PaddingValues(
+                start = CertQSpacing.screenHorizontalMargin,
+                end = CertQSpacing.screenHorizontalMargin,
+                top = CertQSpacing.medium,
+                bottom = 96.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(CertQSpacing.bentoGap),
         ) {
-            CertQFormTextField(
-                value = searchQuery,
-                onValueChange = viewModel::updateDepartmentSearch,
-                label = "Search departments",
-                imeAction = ImeAction.Done,
-            )
+            item(key = "dept_search_and_tabs") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BentoSearchField(
+                        query = searchQuery,
+                        onQueryChange = viewModel::updateDepartmentSearch,
+                        placeholder = "Search departments",
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OrganizationListTab.entries.forEach { tab ->
+                            val count = if (tab == OrganizationListTab.ACTIVE) departments.size else archivedDepartments.size
+                            BentoFilterChip(
+                                label = "${tab.label} ($count)",
+                                selected = selectedTab == tab,
+                                onClick = { selectedTab = tab },
+                            )
+                        }
+                    }
+                }
+            }
 
-            if (departments.isEmpty()) {
-                Box(modifier = Modifier.weight(1f)) {
-                    CertQEmptyState(
-                        title = if (searchQuery.isBlank()) "No Departments" else "No Matching Departments",
+            if (displayed.isEmpty()) {
+                item(key = "dept_empty_state") {
+                    BentoEmptyState(
+                        title = when {
+                            selectedTab == OrganizationListTab.ARCHIVED -> "No Archived Departments"
+                            searchQuery.isBlank() -> "No Departments"
+                            else -> "No Matching Departments"
+                        },
                         body = "Departments are optional. Add departments such as General Medicine or Paediatrics when needed.",
                         icon = Icons.Rounded.FolderOpen,
                     )
                 }
             } else {
-                LazyColumn(modifier = Modifier.weight(1f)) {
-                    item { HorizontalDivider(color = ext.subtleBorder) }
-                    items(departments.size, key = { departments[it].id }) { idx ->
-                        val dept = departments[idx]
-                        CertQListRow(
-                            title = dept.name,
-                            leadingIcon = Icons.Rounded.FolderOpen,
-                            overflowActions = listOf(
-                                CertQOverflowAction("Edit") { onEditDepartment(dept.id) },
-                                CertQOverflowAction("Archive") { pendingArchive = dept },
-                                CertQOverflowAction("Delete (if unused)") {
-                                    viewModel.deleteDepartmentIfSafe(dept.id)
+                items(displayed, key = { it.id }) { dept ->
+                    val associatedDoctorIds = details?.associations
+                        ?.filter { it.departmentId == dept.id && it.isActive }
+                        ?.map { it.doctorId }
+                        ?.toSet()
+                        .orEmpty()
+                    val associatedDoctors = details?.doctors
+                        ?.filter { it.id in associatedDoctorIds }
+                        .orEmpty()
+
+                    BentoCard(onClick = { selectedDepartmentId = dept.id }) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            BentoIconContainer(icon = Icons.Rounded.AccountTree)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = dept.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "${details?.institute?.name ?: "Institute"} · ${associatedDoctors.size} doctor(s)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ext.mutedText,
+                                )
+                            }
+                            CertQStatusBadge(
+                                label = if (dept.isArchived) "Archived" else "Active",
+                                tone = if (dept.isArchived) StatusBadgeTone.DISABLED else StatusBadgeTone.ENABLED,
+                            )
+                        }
+
+                        if (associatedDoctors.isNotEmpty()) {
+                            Text(
+                                text = associatedDoctors.take(3).joinToString(" · ") {
+                                    DoctorNameFormatter.formatDisplayName(it.fullName)
                                 },
-                            ),
-                            onClick = { onEditDepartment(dept.id) },
-                            showDivider = true,
-                        )
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ext.interactiveAccent,
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CertQGhostButton(text = "Details", onClick = { selectedDepartmentId = dept.id })
+                            CertQGhostButton(text = "Edit", onClick = { onEditDepartment(dept.id) }, leadingIcon = Icons.Rounded.Edit)
+                            if (dept.isArchived) {
+                                CertQGhostButton(
+                                    text = "Restore",
+                                    onClick = { viewModel.restoreDepartment(dept.id) },
+                                    leadingIcon = Icons.Rounded.Restore,
+                                )
+                            } else {
+                                CertQGhostButton(
+                                    text = "Archive",
+                                    onClick = { pendingArchive = dept },
+                                    leadingIcon = Icons.Rounded.Archive,
+                                )
+                            }
+                        }
                     }
                 }
             }
-
-            CertQPrimaryButton(
-                text = "Add Department",
-                onClick = onAddDepartment,
-                leadingIcon = Icons.Rounded.Add,
-            )
         }
     }
 
     pendingArchive?.let { dept ->
-        AlertDialog(
-            onDismissRequest = { pendingArchive = null },
-            title = { Text("Archive ${dept.name}?") },
-            text = { Text("Archiving hides this department from new assignments while preserving historical certificate snapshots.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.archiveDepartment(dept.id)
-                        pendingArchive = null
-                    },
-                ) { Text("Archive") }
+        BentoConfirmationDialog(
+            title = "Archive ${dept.name}?",
+            message = "Archiving hides this department from new assignments while preserving historical certificate snapshots.",
+            confirmText = "Archive",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.archiveDepartment(dept.id)
+                pendingArchive = null
             },
-            dismissButton = {
-                TextButton(onClick = { pendingArchive = null }) { Text("Cancel") }
-            },
+            onDismiss = { pendingArchive = null },
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DepartmentDetailsContent(
+    department: DepartmentEntity,
+    instituteDetails: com.certq.core.data.repository.InstituteDetailsData,
+    viewModel: OrganizationViewModel,
+    onBack: () -> Unit,
+    onEdit: () -> Unit,
+    onArchive: () -> Unit,
+) {
+    val ext = CertQTheme.colors
+    val assignedDoctors = instituteDetails.doctors.filter { doc ->
+        instituteDetails.associations.any {
+            it.doctorId == doc.id && it.departmentId == department.id && it.isActive
+        }
+    }
+    val assignableDoctors = instituteDetails.doctors.filter { doc ->
+        instituteDetails.associations.any {
+            it.doctorId == doc.id && it.departmentId != department.id && it.isActive
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            BentoTopBar(
+                title = department.name,
+                subtitle = instituteDetails.institute.name,
+                onBack = onBack,
+                actions = {
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "Edit Department")
+                    }
+                },
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.medium),
+            verticalArrangement = Arrangement.spacedBy(CertQSpacing.bentoGap),
+        ) {
+            BentoCard(containerColor = ext.heroSurface) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = department.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = instituteDetails.institute.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.mutedText,
+                        )
+                    }
+                    CertQStatusBadge(
+                        label = if (department.isArchived) "Archived" else "Active",
+                        tone = if (department.isArchived) StatusBadgeTone.DISABLED else StatusBadgeTone.ENABLED,
+                    )
+                }
+                BentoKeyValueRow(
+                    label = "Associated Doctors",
+                    value = "${assignedDoctors.size} practitioner(s) in this department",
+                )
+            }
+
+            BentoCard(
+                eyebrow = "Department Roster",
+                title = "Associated Doctors (${assignedDoctors.size})",
+                icon = Icons.Rounded.Badge,
+            ) {
+                if (assignedDoctors.isEmpty()) {
+                    Text(
+                        text = "No doctors are currently assigned to ${department.name}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ext.mutedText,
+                    )
+                } else {
+                    assignedDoctors.forEach { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.background)
+                                .border(1.dp, ext.subtleBorder, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = DoctorNameFormatter.formatDisplayName(doc.fullName),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = doc.qualification,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ext.mutedText,
+                                )
+                            }
+                            CertQGhostButton(
+                                text = "Remove",
+                                onClick = {
+                                    viewModel.assignDoctorToDepartment(
+                                        doctorId = doc.id,
+                                        instituteId = instituteDetails.institute.id,
+                                        departmentId = null,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+
+                if (!department.isArchived && assignableDoctors.isNotEmpty()) {
+                    HorizontalDivider(color = ext.subtleBorder.copy(alpha = 0.6f))
+                    BentoDropdownField<DoctorEntity>(
+                        label = "Assign Doctor from ${instituteDetails.institute.name}",
+                        selectedText = "",
+                        options = assignableDoctors,
+                        optionLabel = { "${DoctorNameFormatter.formatDisplayName(it.fullName)} (${it.qualification})" },
+                        onSelect = { doc ->
+                            viewModel.assignDoctorToDepartment(
+                                doctorId = doc.id,
+                                instituteId = instituteDetails.institute.id,
+                                departmentId = department.id,
+                            )
+                        },
+                        supportingText = "Only doctors associated with this institute can be assigned.",
+                    )
+                }
+            }
+
+            if (department.isArchived) {
+                BentoPrimaryButton(
+                    text = "Restore Department",
+                    onClick = { viewModel.restoreDepartment(department.id) },
+                    leadingIcon = Icons.Rounded.Restore,
+                )
+            } else {
+                BentoSecondaryButton(
+                    text = "Archive Department",
+                    onClick = onArchive,
+                    leadingIcon = Icons.Rounded.Archive,
+                )
+            }
+            Spacer(modifier = Modifier.height(72.dp))
+        }
+    }
+}
+
 @Composable
 fun AddEditDepartmentScreen(
     instituteId: Long,
@@ -1047,52 +1632,51 @@ fun AddEditDepartmentScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        if (departmentId == null) "Add Department" else "Edit Department",
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
+            BentoTopBar(
+                title = if (departmentId == null) "Add Department" else "Edit Department",
+                subtitle = "Optional clinical department within the institute",
+                onBack = onBack,
             )
         },
+        bottomBar = {
+            BentoActionDock(
+                primaryText = if (departmentId == null) "Save Department" else "Save Changes",
+                onPrimaryClick = { viewModel.saveDepartment(instituteId, departmentId, name) },
+                secondaryText = "Cancel",
+                onSecondaryClick = onBack,
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
-                .imePadding(),
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.medium),
+            verticalArrangement = Arrangement.spacedBy(CertQSpacing.bentoGap),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.large),
-                verticalArrangement = Arrangement.spacedBy(CertQSpacing.large),
+            BentoCard(
+                eyebrow = "Department Details",
+                title = "Department Name",
+                icon = Icons.Rounded.AccountTree,
             ) {
-                CertQFormTextField(
+                BentoTextField(
                     value = name,
                     onValueChange = {
                         name = it
                         viewModel.resetDepartmentErrors()
                     },
-                    label = "Department Name *",
+                    label = "Department Name",
+                    placeholder = "Example: General Medicine",
+                    isRequired = true,
+                    isValid = name.trim().isNotEmpty() && errors.nameError == null,
                     errorMessage = errors.nameError,
-                    supportingHint = "Examples: General Medicine, Paediatrics, Orthopaedics",
+                    supportingText = "Examples: General Medicine, Paediatrics, Orthopaedics",
+                    capitalization = KeyboardCapitalization.Words,
                     imeAction = ImeAction.Done,
-                )
-
-                Spacer(modifier = Modifier.height(CertQSpacing.small))
-
-                CertQPrimaryButton(
-                    text = if (departmentId == null) "Save Department" else "Save Changes",
-                    onClick = { viewModel.saveDepartment(instituteId, departmentId, name) },
                 )
             }
         }

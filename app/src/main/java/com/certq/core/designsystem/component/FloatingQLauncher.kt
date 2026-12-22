@@ -159,8 +159,16 @@ fun FloatingQMark(
         val w = this.size.width
         val h = this.size.height
         val ringRadius = w * 0.34f
-        val ringCenter = Offset(w * 0.45f, h * 0.45f)
-        val strokePx = (w * 0.105f).coerceAtLeast(3.dp.toPx())
+        val ringCenter = Offset(w * 0.44f, h * 0.44f)
+        val strokePx = (w * 0.145f).coerceAtLeast(4.dp.toPx())
+
+        // Subtle outer contrast halo so the white O ring remains crisp on light & dark surfaces
+        drawCircle(
+            color = Color(0xFF0B1117).copy(alpha = 0.28f),
+            radius = ringRadius,
+            center = ringCenter,
+            style = Stroke(width = strokePx + 2.5.dp.toPx()),
+        )
 
         // 1. Stable, pure white circular O portion (never animated)
         drawCircle(
@@ -170,10 +178,10 @@ fun FloatingQMark(
             style = Stroke(width = strokePx),
         )
 
-        // 2. Electric-blue Q tail integrated into the lower-right quadrant
-        val tailStart = Offset(ringCenter.x + ringRadius * 0.42f, ringCenter.y + ringRadius * 0.42f)
-        val tailCtrl = Offset(ringCenter.x + ringRadius * 0.85f, ringCenter.y + ringRadius * 0.88f)
-        val tailEnd = Offset(w * 0.90f, h * 0.90f)
+        // 2. Prominent electric-blue Q tail integrated into the lower-right quadrant
+        val tailStart = Offset(ringCenter.x + ringRadius * 0.38f, ringCenter.y + ringRadius * 0.38f)
+        val tailCtrl = Offset(ringCenter.x + ringRadius * 0.86f, ringCenter.y + ringRadius * 0.88f)
+        val tailEnd = Offset(w * 0.91f, h * 0.91f)
         val tailPath = Path().apply {
             moveTo(tailStart.x, tailStart.y)
             quadraticTo(tailCtrl.x, tailCtrl.y, tailEnd.x, tailEnd.y)
@@ -184,7 +192,7 @@ fun FloatingQMark(
             path = tailPath,
             color = QElectricBlue.copy(alpha = pulseAlpha),
             style = Stroke(
-                width = strokePx * 1.95f,
+                width = strokePx * 2.05f,
                 cap = StrokeCap.Round,
                 join = StrokeJoin.Round,
             ),
@@ -217,7 +225,7 @@ fun FloatingQMark(
             path = tailPath,
             brush = tailBrush,
             style = Stroke(
-                width = strokePx * 1.05f,
+                width = strokePx * 1.18f,
                 cap = StrokeCap.Round,
                 join = StrokeJoin.Round,
             ),
@@ -271,7 +279,7 @@ fun FloatingQLauncher(
             .navigationBarsPadding()
             .imePadding()
             .displayCutoutPadding()
-            .padding(end = 14.dp, bottom = 116.dp),
+            .padding(end = 14.dp, bottom = 104.dp),
         contentAlignment = Alignment.BottomEnd,
     ) {
         Box(
@@ -299,7 +307,7 @@ fun FloatingQLauncher(
             FloatingQMark(
                 expanded = expanded,
                 animateTail = animateTail,
-                size = 44.dp,
+                size = 46.dp,
             )
         }
     }

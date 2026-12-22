@@ -24,10 +24,20 @@ enum class InstituteAssetKind(
     CUSTOM_HEADER("header", 1600, 600),
 }
 
+enum class DoctorAssetKind(
+    val filePrefix: String,
+    val maxWidthPx: Int,
+    val maxHeightPx: Int,
+) {
+    PHOTOGRAPH("photo", 1024, 1024),
+    SIGNATURE("signature", 1200, 600),
+}
+
 object InstituteMediaAssetManager {
     const val INSTITUTE_ASSETS_DIR = "institute_assets"
+    const val DOCTOR_ASSETS_DIR = "doctor_assets"
     const val CERTIFICATE_ASSETS_DIR = "certificates/assets"
-    const val MAX_INPUT_BYTES = 5 * 1024 * 1024 // 5 MB
+    const val MAX_INPUT_BYTES = 10 * 1024 * 1024 // 10 MB
     const val MAX_DIMENSION_PX = 4096
     const val MIN_DIMENSION_PX = 32
 
@@ -61,7 +71,7 @@ object InstituteMediaAssetManager {
     ): Result<String> = runCatching {
         require(rawBytes.isNotEmpty()) { "Selected image file is empty." }
         require(rawBytes.size <= MAX_INPUT_BYTES) {
-            "Image exceeds maximum allowed size of 5 MB."
+            "Image exceeds maximum allowed size of 10 MB."
         }
         val isPng = isPngBytes(rawBytes)
         val isJpeg = isJpegBytes(rawBytes)
@@ -81,7 +91,12 @@ object InstituteMediaAssetManager {
         }
 
         val sampleSize = calculateInSampleSize(srcW, srcH, kind.maxWidthPx, kind.maxHeightPx)
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            if (isPng) {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        }
         val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
             ?: throw IllegalStateException("Unable to decode selected image.")
 
@@ -234,6 +249,68 @@ object InstituteMediaAssetManager {
         }.getOrNull()
     }
 
+    fun importDoctorAssetFromUri(
+        context: Context,
+        uri: Uri,
+        kind: DoctorAssetKind,
+    ): Result<String> = runCatching {
+        val rawBytes = context.contentResolver.openInputStream(uri)?.use { readBounded(it) }
+            ?: throw IllegalArgumentException("Unable to read selected image file.")
+        importDoctorAssetFromBytes(context, rawBytes, kind).getOrThrow()
+    }
+
+    fun importDoctorAssetFromBytes(
+        context: Context,
+        rawBytes: ByteArray,
+        kind: DoctorAssetKind,
+    ): Result<String> = runCatching {
+        require(rawBytes.isNotEmpty()) { "Selected image file is empty." }
+        require(rawBytes.size <= MAX_INPUT_BYTES) {
+            "Image exceeds maximum allowed size of 10 MB."
+        }
+        val isPng = isPngBytes(rawBytes)
+        val isJpeg = isJpegBytes(rawBytes)
+        require(isPng || isJpeg) {
+            "Only PNG and JPEG images are supported."
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+        val srcW = bounds.outWidth
+        val srcH = bounds.outHeight
+        require(srcW >= MIN_DIMENSION_PX && srcH >= MIN_DIMENSION_PX) {
+            "Image is too small or corrupted (minimum ${MIN_DIMENSION_PX}×${MIN_DIMENSION_PX} px)."
+        }
+        require(srcW <= MAX_DIMENSION_PX && srcH <= MAX_DIMENSION_PX) {
+            "Image dimensions exceed ${MAX_DIMENSION_PX}×${MAX_DIMENSION_PX} px."
+        }
+
+        val sampleSize = calculateInSampleSize(srcW, srcH, kind.maxWidthPx, kind.maxHeightPx)
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            if (isPng) {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        }
+        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+            ?: throw IllegalStateException("Unable to decode selected image.")
+
+        val scaled = scaleToFit(decoded, kind.maxWidthPx, kind.maxHeightPx)
+        if (scaled !== decoded) decoded.recycle()
+
+        val ext = if (isPng) "png" else "jpg"
+        val dir = File(context.filesDir, DOCTOR_ASSETS_DIR).apply { mkdirs() }
+        val target = File(dir, "${kind.filePrefix}_${UUID.randomUUID()}.$ext")
+        target.outputStream().use { out ->
+            val format = if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            val quality = if (isPng) 100 else 90
+            val ok = scaled.compress(format, quality, out)
+            if (!ok) throw IllegalStateException("Failed to save validated image.")
+        }
+        scaled.recycle()
+        target.absolutePath
+    }
+
     private fun readBounded(input: InputStream): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(8192)
@@ -242,7 +319,7 @@ object InstituteMediaAssetManager {
             val n = input.read(buf)
             if (n <= 0) break
             total += n
-            require(total <= MAX_INPUT_BYTES) { "Image exceeds maximum allowed size of 5 MB." }
+            require(total <= MAX_INPUT_BYTES) { "Image exceeds maximum allowed size of 10 MB." }
             out.write(buf, 0, n)
         }
         return out.toByteArray()

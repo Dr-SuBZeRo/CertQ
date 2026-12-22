@@ -58,6 +58,9 @@ class DoctorViewModel @Inject constructor(
         .flatMapLatest { q -> doctorRepository.observeDoctors(q) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val archivedDoctors: StateFlow<List<DoctorEntity>> = doctorRepository.observeArchivedDoctors()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val activeInstitutes: StateFlow<List<InstituteEntity>> = organizationRepository.observeInstitutes("")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -116,6 +119,9 @@ class DoctorViewModel @Inject constructor(
         signatureMode: SignatureMode,
         signatureAssetPath: String?,
         signatureAssetUpdate: SignatureAssetUpdate = SignatureAssetUpdate.PreserveExisting,
+        associateInstituteId: Long? = null,
+        associateDepartmentId: Long? = null,
+        associateIsPrimary: Boolean = true,
     ) {
         val validation = SetupValidators.validateDoctor(
             fullName = fullName,
@@ -128,7 +134,7 @@ class DoctorViewModel @Inject constructor(
         if (!validation.isValid) return
 
         viewModelScope.launch {
-            doctorRepository.saveDoctor(
+            val savedDoctorId = doctorRepository.saveDoctor(
                 existingId = existingId,
                 fullName = fullName,
                 qualification = qualification,
@@ -145,6 +151,14 @@ class DoctorViewModel @Inject constructor(
                 signatureAssetPath = signatureAssetPath,
                 signatureAssetUpdate = signatureAssetUpdate,
             )
+            if (associateInstituteId != null) {
+                doctorRepository.associateDoctorWithInstitute(
+                    doctorId = savedDoctorId,
+                    instituteId = associateInstituteId,
+                    departmentId = associateDepartmentId,
+                    isPrimary = associateIsPrimary,
+                )
+            }
             _events.emit(DoctorUiEvent.SavedAndNavigateBack)
         }
     }
@@ -166,6 +180,18 @@ class DoctorViewModel @Inject constructor(
             _events.emit(DoctorUiEvent.Message("Doctor archived. Historical certificates remain intact."))
         }
     }
+
+    fun restoreDoctor(doctorId: Long) {
+        viewModelScope.launch {
+            doctorRepository.restoreDoctor(doctorId)
+            _events.emit(DoctorUiEvent.Message("Doctor restored."))
+        }
+    }
+
+    suspend fun createDepartmentInInstitute(instituteId: Long, name: String): com.certq.core.data.repository.SaveDepartmentOutcome =
+        organizationRepository.saveDepartment(instituteId = instituteId, departmentId = null, rawName = name)
+
+    fun observeAssociationsForDoctor(doctorId: Long) = doctorRepository.observeDoctorDetails(doctorId)
 
     fun deleteDoctorIfSafe(doctorId: Long) {
         viewModelScope.launch {

@@ -367,6 +367,7 @@ fun CertQFormTextField(
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
+    placeholder: String? = null,
     errorMessage: String? = null,
     supportingHint: String? = null,
     singleLine: Boolean = true,
@@ -398,6 +399,7 @@ fun CertQFormTextField(
             value = value,
             onValueChange = onValueChange,
             label = { Text(label) },
+            placeholder = placeholder?.let { p -> { Text(p) } },
             isError = errorMessage != null,
             supportingText = effectiveSupporting?.let { msg ->
                 {

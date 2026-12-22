@@ -73,6 +73,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.certq.core.domain.model.DoctorNameFormatter
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -615,7 +616,7 @@ private fun ActivePracticeHeroTile(
                                     when (docState) {
                                         is ActiveDoctorState.Active -> {
                                             Text(
-                                                text = "${docState.doctor.fullName} · ${docState.doctor.qualification}",
+                                                text = "${DoctorNameFormatter.formatDisplayName(docState.doctor.fullName)} · ${docState.doctor.qualification}",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = CertQColors.DarkOnSurface,
                                             )

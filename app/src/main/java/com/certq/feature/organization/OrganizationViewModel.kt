@@ -58,6 +58,9 @@ class OrganizationViewModel @Inject constructor(
         .flatMapLatest { query -> repository.observeInstitutes(query) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val archivedInstitutes: StateFlow<List<InstituteEntity>> = repository.observeArchivedInstitutes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private val _departmentSearchQuery = MutableStateFlow("")
     val departmentSearchQuery: StateFlow<String> = _departmentSearchQuery.asStateFlow()
 
@@ -83,6 +86,9 @@ class OrganizationViewModel @Inject constructor(
 
     fun observeDepartments(instituteId: Long): Flow<List<DepartmentEntity>> =
         _departmentSearchQuery.flatMapLatest { q -> repository.observeDepartments(instituteId, q) }
+
+    fun observeArchivedDepartments(instituteId: Long): Flow<List<DepartmentEntity>> =
+        repository.observeArchivedDepartments(instituteId)
 
     suspend fun loadInstitute(instituteId: Long): InstituteEntity? = repository.getInstitute(instituteId)
 
@@ -270,6 +276,36 @@ class OrganizationViewModel @Inject constructor(
         viewModelScope.launch {
             repository.archiveDepartment(departmentId)
             _events.emit(OrganizationUiEvent.Message("Department archived. Historical snapshots remain intact."))
+        }
+    }
+
+    fun restoreInstitute(instituteId: Long) {
+        viewModelScope.launch {
+            repository.restoreInstitute(instituteId)
+            _events.emit(OrganizationUiEvent.Message("Institute restored."))
+        }
+    }
+
+    fun restoreDepartment(departmentId: Long) {
+        viewModelScope.launch {
+            repository.restoreDepartment(departmentId)
+            _events.emit(OrganizationUiEvent.Message("Department restored."))
+        }
+    }
+
+    fun assignDoctorToDepartment(doctorId: Long, instituteId: Long, departmentId: Long?) {
+        viewModelScope.launch {
+            repository.assignDoctorToDepartment(doctorId, instituteId, departmentId)
+                .onSuccess {
+                    _events.emit(
+                        OrganizationUiEvent.Message(
+                            if (departmentId == null) "Removed department assignment." else "Updated department assignment.",
+                        ),
+                    )
+                }
+                .onFailure { err ->
+                    _events.emit(OrganizationUiEvent.Message(err.message ?: "Unable to update department assignment."))
+                }
         }
     }
 

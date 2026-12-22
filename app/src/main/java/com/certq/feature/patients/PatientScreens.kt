@@ -871,7 +871,7 @@ fun AddEditPatientScreen(
 
             val personalInfoCard: @Composable () -> Unit = {
                 PatientBentoCard(
-                    eyebrow = "Section 01",
+                    eyebrow = "Identity & Demographics",
                     title = "Personal Information",
                     subtitle = "Patient identity and age details (* required)",
                     icon = Icons.Rounded.Person,
@@ -1056,7 +1056,7 @@ fun AddEditPatientScreen(
 
             val contactCard: @Composable () -> Unit = {
                 PatientBentoCard(
-                    eyebrow = "Section 02",
+                    eyebrow = "Communication",
                     title = "Contact Details",
                     subtitle = "Phone numbers for patient communication",
                     icon = Icons.Rounded.Phone,
@@ -1094,7 +1094,7 @@ fun AddEditPatientScreen(
 
             val addressCard: @Composable () -> Unit = {
                 PatientBentoCard(
-                    eyebrow = "Section 03",
+                    eyebrow = "Residential Address",
                     title = "Address",
                     subtitle = "Optional structured residential address",
                     icon = Icons.Rounded.LocationOn,
@@ -1171,7 +1171,7 @@ fun AddEditPatientScreen(
 
             val marksCard: @Composable () -> Unit = {
                 PatientBentoCard(
-                    eyebrow = "Section 04",
+                    eyebrow = "Clinical Identification",
                     title = "Identification Marks",
                     subtitle = "Required for formal medical certificates",
                     icon = Icons.Rounded.Badge,
@@ -1281,56 +1281,38 @@ fun PatientDetailsScreen(
     val data = details
     if (showArchiveConfirm && data != null) {
         val archiving = !data.patient.isArchived
-        AlertDialog(
-            onDismissRequest = { showArchiveConfirm = false },
-            title = { Text(if (archiving) "Archive Patient?" else "Restore Patient?") },
-            text = {
-                Text(
-                    if (archiving) {
-                        "Archived patients are hidden from new certificate creation while preserving all historical certificates."
-                    } else {
-                        "Restoring makes this patient available again for new certificates."
-                    },
-                )
+        com.certq.core.designsystem.component.BentoConfirmationDialog(
+            title = if (archiving) "Archive Patient?" else "Restore Patient?",
+            message = if (archiving) {
+                "Archived patients are hidden from new certificate creation while preserving all historical certificates."
+            } else {
+                "Restoring makes this patient available again for new certificates."
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showArchiveConfirm = false
-                        if (archiving) {
-                            viewModel.archivePatient(data.patient.id)
-                        } else {
-                            viewModel.restorePatient(data.patient.id)
-                        }
-                    },
-                ) {
-                    Text(if (archiving) "Archive" else "Restore")
+            confirmText = if (archiving) "Archive" else "Restore",
+            isDestructive = archiving,
+            onConfirm = {
+                showArchiveConfirm = false
+                if (archiving) {
+                    viewModel.archivePatient(data.patient.id)
+                } else {
+                    viewModel.restorePatient(data.patient.id)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showArchiveConfirm = false }) { Text("Cancel") }
-            },
+            onDismiss = { showArchiveConfirm = false },
         )
     }
 
     if (showDeleteConfirm && data != null) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete Patient Record?") },
-            text = { Text("This patient has no linked certificates. Deleting will permanently remove this record.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        viewModel.deletePatientIfSafe(data.patient.id)
-                    },
-                ) {
-                    Text("Delete")
-                }
+        com.certq.core.designsystem.component.BentoConfirmationDialog(
+            title = "Delete Patient Record?",
+            message = "This patient has no linked certificates. Deleting will permanently remove this record.",
+            confirmText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                showDeleteConfirm = false
+                viewModel.deletePatientIfSafe(data.patient.id)
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
-            },
+            onDismiss = { showDeleteConfirm = false },
         )
     }
 
@@ -1612,7 +1594,7 @@ fun PatientHistoryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Patient Certificate History", style = MaterialTheme.typography.titleLarge) },
+                title = { Text("Certificate History", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")

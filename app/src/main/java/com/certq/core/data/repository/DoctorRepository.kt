@@ -270,6 +270,28 @@ class DoctorRepository @Inject constructor(
         )
     }
 
+    fun observeArchivedDoctors(): Flow<List<DoctorEntity>> =
+        doctorDao.observeArchivedDoctors()
+
+    suspend fun restoreDoctor(doctorId: Long) {
+        val existing = doctorDao.getById(doctorId) ?: return
+        doctorDao.upsert(
+            existing.copy(
+                isArchived = false,
+                isActive = true,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        auditHistoryDao.insert(
+            AuditHistoryEntity(
+                entityType = "DOCTOR",
+                entityId = doctorId,
+                action = "RESTORED",
+                summary = "Restored doctor ${existing.fullName}",
+            ),
+        )
+    }
+
     suspend fun deleteDoctorIfSafe(doctorId: Long): DeleteOutcome {
         val hasRefs = doctorDao.countLinkedCertificates(doctorId) > 0 ||
             doctorDao.countLinkedAssociations(doctorId) > 0

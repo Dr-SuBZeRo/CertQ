@@ -68,13 +68,16 @@ import com.certq.core.designsystem.component.CertQCard
 import com.certq.core.designsystem.component.CertQEmptyState
 import com.certq.core.designsystem.component.CertQGhostButton
 import com.certq.core.designsystem.component.CertQInfoPanel
+import com.certq.core.designsystem.component.BentoCard
+import com.certq.core.designsystem.component.BentoSegmentedSelector
+import com.certq.core.designsystem.component.BentoSecondaryButton
 import com.certq.core.designsystem.component.CertQListRow
 import com.certq.core.designsystem.component.CertQPrimaryButton
-import com.certq.core.designsystem.component.CertQSecondaryButton
 import com.certq.core.designsystem.component.CertQStatusBadge
 import com.certq.core.designsystem.component.CertQWordmark
 import com.certq.core.designsystem.component.InfoPanelTone
 import com.certq.core.designsystem.component.StatusBadgeTone
+import com.certq.core.domain.model.DoctorNameFormatter
 import com.certq.core.designsystem.theme.CertQSpacing
 import com.certq.core.designsystem.theme.CertQTheme
 import com.certq.core.domain.model.CertificateType
@@ -282,31 +285,18 @@ fun MoreScreen(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    listOf(
-                        AppThemeMode.SYSTEM to "System Default",
-                        AppThemeMode.LIGHT to "Light",
-                        AppThemeMode.DARK to "Dark",
-                    ).forEach { (mode, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = CertQSpacing.minTouchTarget)
-                                .clickable { onSelectThemeMode(mode) }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = setupState.prefs.themeMode == mode,
-                                onClick = { onSelectThemeMode(mode) },
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
+                    BentoSegmentedSelector(
+                        options = AppThemeMode.entries,
+                        selected = setupState.prefs.themeMode,
+                        optionLabel = { mode ->
+                            when (mode) {
+                                AppThemeMode.SYSTEM -> "System"
+                                AppThemeMode.LIGHT -> "Light"
+                                AppThemeMode.DARK -> "Dark"
+                            }
+                        },
+                        onSelect = onSelectThemeMode,
+                    )
 
                     HorizontalDivider(color = ext.subtleBorder)
 
@@ -372,7 +362,7 @@ fun MoreScreen(
                                 tone = if (setupState.isReadyToIssue) StatusBadgeTone.ENABLED else StatusBadgeTone.UNAVAILABLE,
                             )
                         }
-                        CertQSecondaryButton(
+                        BentoSecondaryButton(
                             text = if (setupState.isReadyToIssue) "Edit Setup" else "Resume Setup",
                             onClick = onResumeSetup,
                             modifier = Modifier.fillMaxWidth(0.45f),
@@ -405,7 +395,7 @@ fun MoreScreen(
                     }
 
                     val docSubtitle = when (activeDoctorState) {
-                        is ActiveDoctorState.Active -> "Active: ${activeDoctorState.doctor.fullName}"
+                        is ActiveDoctorState.Active -> "Active: ${DoctorNameFormatter.formatDisplayName(activeDoctorState.doctor.fullName)}"
                         is ActiveDoctorState.Unavailable -> activeDoctorState.reason
                         ActiveDoctorState.NoneSelected -> "Select an active doctor"
                         ActiveDoctorState.NoDoctors, null -> "No doctors configured"
@@ -469,7 +459,7 @@ fun MoreScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = ext.mutedText,
                     )
-                    CertQSecondaryButton(
+                    BentoSecondaryButton(
                         text = "Check for Updates",
                         leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
                         onClick = { openExternalUrl("https://github.com/Dr-SuBZeRo/CertQ/releases") },
@@ -525,32 +515,11 @@ private fun SettingsGroupCard(
     content: @Composable () -> Unit,
 ) {
     val ext = CertQTheme.colors
-    CertQCard {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .background(ext.selectedSurface, RoundedCornerShape(9.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = ext.interactiveAccent,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        HorizontalDivider(color = ext.subtleBorder)
+    BentoCard(
+        title = title,
+        icon = icon,
+    ) {
+        HorizontalDivider(color = ext.subtleBorder.copy(alpha = 0.6f))
         content()
     }
 }

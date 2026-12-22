@@ -23,6 +23,9 @@ interface InstituteDao {
     @Query("SELECT * FROM institutes WHERE isArchived = 0 ORDER BY name ASC")
     fun observeActiveInstitutes(): Flow<List<InstituteEntity>>
 
+    @Query("SELECT * FROM institutes WHERE isArchived = 1 ORDER BY name ASC")
+    fun observeArchivedInstitutes(): Flow<List<InstituteEntity>>
+
     @Query("SELECT * FROM institutes")
     suspend fun getAllInstitutes(): List<InstituteEntity>
 
@@ -75,6 +78,9 @@ interface DepartmentDao {
     @Query("SELECT * FROM departments WHERE instituteId = :instituteId AND isArchived = 0 ORDER BY name ASC")
     fun observeByInstitute(instituteId: Long): Flow<List<DepartmentEntity>>
 
+    @Query("SELECT * FROM departments WHERE instituteId = :instituteId AND isArchived = 1 ORDER BY name ASC")
+    fun observeArchivedByInstitute(instituteId: Long): Flow<List<DepartmentEntity>>
+
     @Query(
         "SELECT * FROM departments WHERE instituteId = :instituteId AND isArchived = 0 " +
             "AND name LIKE '%' || :query || '%' ORDER BY name ASC",
@@ -114,6 +120,9 @@ interface DepartmentDao {
 interface DoctorDao {
     @Query("SELECT * FROM doctors WHERE isArchived = 0 ORDER BY fullName ASC")
     fun observeActiveDoctors(): Flow<List<DoctorEntity>>
+
+    @Query("SELECT * FROM doctors WHERE isArchived = 1 ORDER BY fullName ASC")
+    fun observeArchivedDoctors(): Flow<List<DoctorEntity>>
 
     @Query("SELECT * FROM doctors")
     suspend fun getAllDoctors(): List<DoctorEntity>
@@ -290,6 +299,12 @@ interface CertificateDao {
             "ORDER BY issuedAt DESC, id DESC",
     )
     fun observeIssuedForPatient(patientId: Long): Flow<List<CertificateEntity>>
+
+    @Query(
+        "SELECT * FROM certificates WHERE doctorId = :doctorId AND status IN ('ISSUED', 'VOIDED', 'REPLACED') " +
+            "ORDER BY COALESCE(issuedAt, updatedAt) DESC, id DESC",
+    )
+    fun observeIssuedForDoctor(doctorId: Long): Flow<List<CertificateEntity>>
 
     @Query("SELECT COUNT(*) FROM certificates WHERE instituteId = :instituteId AND status IN ('DRAFT', 'READY_FOR_REVIEW')")
     suspend fun countDraftsForInstitute(instituteId: Long): Int

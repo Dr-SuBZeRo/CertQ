@@ -22,18 +22,39 @@ import com.certq.core.domain.model.CertificatePayload
 import com.certq.core.domain.model.CertificateTemplateRegistry
 import com.certq.core.domain.model.CertificateType
 import com.certq.core.domain.model.CertificateWordingRenderer
+import com.certq.core.domain.model.CertificateWordingResult
 import com.certq.core.domain.model.DepartmentSnapshot
+import com.certq.core.domain.model.DoctorNameFormatter
 import com.certq.core.domain.model.DoctorSnapshot
+import com.certq.core.domain.model.FitnessDecision
+import com.certq.core.domain.model.GeneralMedicalPayload
+import com.certq.core.domain.model.HospitalAdmissionPayload
 import com.certq.core.domain.model.InstituteSnapshot
 import com.certq.core.domain.model.IssuanceConfigSnapshot
+import com.certq.core.domain.model.JobJoiningFitnessPayload
 import com.certq.core.domain.model.LetterheadDesign
+import com.certq.core.domain.model.MedicalAttendancePayload
+import com.certq.core.domain.model.MedicalFitnessPayload
+import com.certq.core.domain.model.MedicalLeaveBasis
+import com.certq.core.domain.model.MedicalLeaveExtensionPayload
+import com.certq.core.domain.model.MedicalLeavePayload
+import com.certq.core.domain.model.NumberToWordsFormatter
 import com.certq.core.domain.model.PatientSnapshot
 import com.certq.core.domain.model.PdfPaperSize
+import com.certq.core.domain.model.SchoolCollegeMedicalPayload
 import com.certq.core.domain.model.SignatureMode
 import com.certq.core.domain.model.StyledParagraph
+import com.certq.core.domain.model.TravelDecision
+import com.certq.core.domain.model.TravelFitnessPayload
+import com.certq.core.domain.validation.PatientAgeCalculator
+import com.certq.core.domain.validation.PatientAgeDisplay
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
@@ -220,9 +241,9 @@ class CertificatePdfGenerator(
         var boldSpansApplied = 0
         var vectorIconsDrawn = 0
 
-        val topLead = if (onePageSurplus > 0f) minOf(onePageSurplus * 0.10f, 16f) else 0f
-        val sectionExtra = if (onePageSurplus > 0f) minOf(onePageSurplus * 0.10f, 14f) else 0f
-        val sigGap = 12f + if (onePageSurplus > 0f) minOf(onePageSurplus * 0.12f, 20f) else 0f
+        val topLead = if (onePageSurplus > 0f) minOf(onePageSurplus * 0.08f, 12f) else 0f
+        val sectionExtra = if (onePageSurplus > 0f) minOf(onePageSurplus * 0.08f, 10f) else 0f
+        val sigGap = 8f + if (onePageSurplus > 0f) minOf(onePageSurplus * 0.12f, 20f) else 0f
 
         if (writer != null) {
             drawPageFrame(
@@ -371,34 +392,39 @@ class CertificatePdfGenerator(
             ?: request.payload?.addressee?.trim()?.takeIf { it.isNotEmpty() }
         if (addresseeText != null) {
             val addrLayout = buildLayout("To: $addresseeText", supportingBoldPaint, contentWidth)
-            ensureSpace(addrLayout.height + 6f)
+            val addrH = measureLayoutHeight(addrLayout, supportingBoldPaint)
+            ensureSpace(addrH + 6f)
             if (writer != null) {
                 canvas.save()
                 canvas.translate(marginX, y)
                 addrLayout.draw(canvas)
                 canvas.restore()
             }
-            y += addrLayout.height + 6f
+            y += addrH + 6f
         }
 
+        // Zone C1: Structured Patient Details Table (DOB rendered as completed age at issue date)
+        val issueLocalDate = Instant.ofEpochMilli(request.issuedAtMillis)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
         val patientFullLabel = "${request.patient.title} ${request.patient.fullName}".trim()
-        val patientMetaBuilder = SpannableStringBuilder("Patient: ").apply {
-            val nameStart = length
-            append(patientFullLabel)
-            setSpan(StyleSpan(Typeface.BOLD), nameStart, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            boldSpansApplied++
-            if (request.patient.dobOrAge.isNotBlank()) append("  ·  ${request.patient.dobOrAge}")
-            request.patient.gender?.takeIf { it.isNotBlank() }?.let { append("  ·  $it") }
-        }
-        val patientLineLayout = buildLayout(patientMetaBuilder, supportingPaint, contentWidth)
-        ensureSpace(patientLineLayout.height + 10f)
-        if (writer != null) {
-            canvas.save()
-            canvas.translate(marginX, y)
-            patientLineLayout.draw(canvas)
-            canvas.restore()
-        }
-        y += patientLineLayout.height + 6f + sectionExtra
+        val patientRows = buildPatientDetailsRows(request.patient, issueLocalDate)
+        drawPdfTable(
+            rows = patientRows,
+            labelPaint = supportingBoldPaint,
+            valuePaint = supportingPaint,
+            linePaint = linePaint,
+            headerBgColor = iceSurface,
+            marginX = marginX,
+            contentWidth = contentWidth,
+            bottomLimit = bottomLimit,
+            draw = writer != null,
+            getCanvas = { canvas },
+            getY = { y },
+            setY = { y = it },
+            onNewPage = { startNewPage("Patient Details") },
+        )
+        y += 5f + sectionExtra
 
         // Zone C2: Certification Wording Paragraphs with Clinical Typography
         val paragraphs = request.wordingText.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }
@@ -417,66 +443,85 @@ class CertificatePdfGenerator(
                 setY = { y = it },
                 onNewPage = { startNewPage() },
             )
-            y += 5f
+            y += 4f
         }
-        y += sectionExtra
+        y += 3f + sectionExtra
 
-        // Zone C3: Key Facts Strip (restrained structured summary)
-        val facts = request.config.keyFacts.ifEmpty {
-            renderedWording?.keyFacts ?: emptyList()
+        // Zone C3: Certificate-Specific Details Table
+        val specRows = buildCertificateSpecificRows(request, renderedWording)
+        if (specRows.isNotEmpty()) {
+            drawPdfTable(
+                rows = specRows,
+                labelPaint = supportingBoldPaint,
+                valuePaint = supportingPaint,
+                linePaint = linePaint,
+                headerBgColor = null,
+                marginX = marginX,
+                contentWidth = contentWidth,
+                bottomLimit = bottomLimit,
+                draw = writer != null,
+                getCanvas = { canvas },
+                getY = { y },
+                setY = { y = it },
+                onNewPage = { startNewPage("Certificate Details") },
+            )
+            y += 5f + sectionExtra
         }
-        if (facts.isNotEmpty()) {
-            val factsBuilder = SpannableStringBuilder()
-            facts.forEachIndexed { index, (label, value) ->
-                if (index > 0) factsBuilder.append("   ·   ")
-                factsBuilder.append("$label: ")
-                val valStart = factsBuilder.length
-                factsBuilder.append(value)
-                factsBuilder.setSpan(StyleSpan(Typeface.BOLD), valStart, factsBuilder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                boldSpansApplied++
+
+        // Zone C4: Identification Marks (compact two-row presentation)
+        val mark1 = request.patient.identificationMark1.trim()
+        val mark2 = request.patient.identificationMark2.trim()
+        if (mark1.isNotEmpty() || mark2.isNotEmpty()) {
+            val marksText = buildString {
+                if (mark1.isNotEmpty()) append("1. $mark1")
+                if (mark2.isNotEmpty()) {
+                    if (isNotEmpty()) append("\n")
+                    append("2. $mark2")
+                }
             }
-            val factsLayout = buildLayout(factsBuilder, supportingPaint, contentWidth - 12)
-            ensureSpace(factsLayout.height + 12f)
+            val marksHeadingLayout = buildLayout("Identification Marks:", supportingBoldPaint, contentWidth)
+            val marksBodyLayout = buildLayout(marksText, supportingPaint, contentWidth)
+            val marksHeadingH = measureLayoutHeight(marksHeadingLayout, supportingBoldPaint)
+            val marksBodyH = measureLayoutHeight(marksBodyLayout, supportingPaint)
+            ensureSpace(marksHeadingH + marksBodyH + 6f)
             if (writer != null) {
-                val bandRect = RectF(marginX, y, marginX + contentWidth, y + factsLayout.height + 8f)
-                val bandPaint = Paint().apply { color = iceSurface; isAntiAlias = true }
-                canvas.drawRect(bandRect, bandPaint)
                 canvas.save()
-                canvas.translate(marginX + 6f, y + 4f)
-                factsLayout.draw(canvas)
+                canvas.translate(marginX, y)
+                marksHeadingLayout.draw(canvas)
+                canvas.translate(0f, marksHeadingH + 2f)
+                marksBodyLayout.draw(canvas)
                 canvas.restore()
             }
-            y += factsLayout.height + 12f + sectionExtra
+            y += marksHeadingH + marksBodyH + 4f
         }
 
-        // Zone C4: Identification Marks
-        val marksHeadingLayout = buildLayout("Identification Marks:", sectionHeadingPaint, contentWidth)
-        val marksBodyLayout = buildLayout(
-            "1. ${request.patient.identificationMark1}\n2. ${request.patient.identificationMark2}",
-            bodyPaint,
-            contentWidth,
-        )
-        ensureSpace(marksHeadingLayout.height + marksBodyLayout.height + 10f)
+        // Zone C5: Date and Place (below Identification Marks)
+        val datePlaceText = buildString {
+            append("Date: $issueDateStr")
+            request.config.place?.trim()?.takeIf { it.isNotEmpty() }?.let { append("    ·    Place: $it") }
+        }
+        val datePlaceLayout = buildLayout(datePlaceText, supportingBoldPaint, contentWidth)
+        val datePlaceH = measureLayoutHeight(datePlaceLayout, supportingBoldPaint)
+        ensureSpace(datePlaceH + 6f)
         if (writer != null) {
             canvas.save()
             canvas.translate(marginX, y)
-            marksHeadingLayout.draw(canvas)
-            canvas.translate(0f, marksHeadingLayout.height + 3f)
-            marksBodyLayout.draw(canvas)
+            datePlaceLayout.draw(canvas)
             canvas.restore()
         }
-        y += marksHeadingLayout.height + marksBodyLayout.height + 8f
+        y += datePlaceH + 4f
         currentBodyEndY = y
 
         // Zone D: Doctor Signature & Institutional Seal Block (content-aware placement)
         val doctorSpannable = SpannableStringBuilder().apply {
-            val line1 = "${request.doctor.fullName}, ${request.doctor.qualification}".trim().trimEnd(',')
+            val formattedDocName = DoctorNameFormatter.formatDisplayName(request.doctor.fullName)
+            val line1 = "$formattedDocName, ${request.doctor.qualification}".trim().trimEnd(',')
             append(line1)
             setSpan(StyleSpan(Typeface.BOLD), 0, line1.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             setSpan(ForegroundColorSpan(midnightBlue), 0, line1.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             boldSpansApplied++
-            if (!request.doctor.specialization.isNullOrBlank()) {
-                append("\nSpecialist in ${request.doctor.specialization.trim()}")
+            request.doctor.specialization?.trim()?.takeIf { it.isNotEmpty() }?.let { spec ->
+                append("\n$spec")
             }
             if (request.department != null) {
                 append("\nDepartment of ${request.department.name.trim()}")
@@ -490,11 +535,12 @@ class CertificatePdfGenerator(
         val rightColWDoctor = (contentWidth * 0.56f).toInt()
         val doctorInfoPaint = makeTextPaint(8.8f * scale, mutedGrey, bold = false)
         val doctorLayout = buildLayout(doctorSpannable, doctorInfoPaint, rightColWDoctor)
-        val sigTitleLayout = buildLayout("Signature of the Registered Medical Practitioner", makeTextPaint(8.8f * scale, graphite, bold = true), rightColWDoctor)
-        val sigAreaHeight = 42f * scale
-        val sigRightHeight = sigTitleLayout.height + sigAreaHeight + doctorLayout.height + 10f
-        val sealBoxH = 50f * scale
-        val sigLeftHeight = (supportingBoldPaint.textSize * 2.6f) + sealBoxH + 10f
+        val sigTitlePaint = makeTextPaint(8.8f * scale, graphite, bold = true)
+        val sigTitleLayout = buildLayout("Signature of the Registered Medical Practitioner", sigTitlePaint, rightColWDoctor)
+        val sigAreaHeight = 36f * scale
+        val sigRightHeight = measureLayoutHeight(sigTitleLayout, sigTitlePaint) + sigAreaHeight + measureLayoutHeight(doctorLayout, doctorInfoPaint) + 8f
+        val sealBoxH = 44f * scale
+        val sigLeftHeight = (supportingBoldPaint.textSize * 2.6f) + sealBoxH + 8f
         val sigBlockHeight = maxOf(sigRightHeight, sigLeftHeight)
 
         if (y + sigGap + sigBlockHeight > bottomLimit) {
@@ -790,8 +836,9 @@ class CertificatePdfGenerator(
         var iconsDrawn = 0
 
         val isA5 = request.paperSize == PdfPaperSize.A5
-        val largeLogoW = if (isA5) 62f else 78f
-        val largeLogoH = if (isA5) 46f else 56f
+        val largeLogoW = if (isA5) 68f else 86f
+        val largeLogoH = if (isA5) 48f else 60f
+        val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
         val infoRows = buildInstituteInfoRows(request)
         val regSegments = buildInstituteRegSegments(request)
@@ -800,8 +847,8 @@ class CertificatePdfGenerator(
             when (design) {
                 LetterheadDesign.TRADITIONAL_MEDICAL -> {
                     if (logoBitmap != null) {
-                        val logoBoxW = if (isA5) 68f else 84f
-                        val logoBoxH = if (isA5) 42f else 52f
+                        val logoBoxW = if (isA5) 78f else 96f
+                        val logoBoxH = if (isA5) 50f else 62f
                         val dest = fitAspectRect(
                             srcW = logoBitmap.width,
                             srcH = logoBitmap.height,
@@ -818,7 +865,7 @@ class CertificatePdfGenerator(
                             dest.bottom,
                         )
                         recordedLogoRect = centered
-                        if (drawContent) canvas.drawBitmap(logoBitmap, null, centered, null)
+                        if (drawContent) canvas.drawBitmap(logoBitmap, null, centered, bitmapPaint)
                         y += logoBoxH + 5f
                     }
                     val tradTitlePaint = makeTextPaint(instTitlePaint.textSize + 1.5f, midnightBlue, bold = true)
@@ -854,13 +901,13 @@ class CertificatePdfGenerator(
                 }
 
                 LetterheadDesign.MINIMAL -> {
-                    val logoBoxW = if (isA5) 58f else 72f
-                    val logoBoxH = if (isA5) 42f else 52f
+                    val logoBoxW = if (isA5) 68f else 86f
+                    val logoBoxH = if (isA5) 50f else 62f
                     val logoOffset = if (logoBitmap != null) logoBoxW + 12f else 0f
                     if (logoBitmap != null) {
                         val dest = fitAspectRect(logoBitmap.width, logoBitmap.height, marginX, y, logoBoxW, logoBoxH)
                         recordedLogoRect = dest
-                        if (drawContent) canvas.drawBitmap(logoBitmap, null, dest, null)
+                        if (drawContent) canvas.drawBitmap(logoBitmap, null, dest, bitmapPaint)
                     }
                     val textWidth = (contentWidth - logoOffset).toInt().coerceAtLeast(80)
                     val minTitlePaint = makeTextPaint(instTitlePaint.textSize, graphite, bold = true)
@@ -928,7 +975,7 @@ class CertificatePdfGenerator(
                             canvas.drawRect(marginX, y, rightEdge, y + blockHeight, bgPaint)
                             val accentBarPaint = Paint().apply { color = aquaAccent; isAntiAlias = true }
                             canvas.drawRect(marginX, y, marginX + 4f, y + blockHeight, accentBarPaint)
-                            canvas.drawBitmap(logoBitmap, null, dest, null)
+                            canvas.drawBitmap(logoBitmap, null, dest, bitmapPaint)
                         }
                     } else if (drawContent) {
                         val bgPaint = Paint().apply { color = iceSurface; isAntiAlias = true }
@@ -965,14 +1012,10 @@ class CertificatePdfGenerator(
                 LetterheadDesign.HOSPITAL_PROFESSIONAL -> {
                     val logoOffset = if (logoBitmap != null) largeLogoW + 12f else 0f
                     if (logoBitmap != null) {
-                        val dest = fitAspectRect(logoBitmap.width, logoBitmap.height, marginX + 3f, y + 3f, largeLogoW - 6f, largeLogoH - 6f)
+                        val dest = fitAspectRect(logoBitmap.width, logoBitmap.height, marginX, y, largeLogoW, largeLogoH)
                         recordedLogoRect = dest
                         if (drawContent) {
-                            val boxBg = Paint().apply { color = iceSurface; isAntiAlias = true }
-                            val boxStroke = Paint().apply { color = borderGrey; style = Paint.Style.STROKE; strokeWidth = 0.7f; isAntiAlias = true }
-                            canvas.drawRect(marginX, y, marginX + largeLogoW, y + largeLogoH, boxBg)
-                            canvas.drawRect(marginX, y, marginX + largeLogoW, y + largeLogoH, boxStroke)
-                            canvas.drawBitmap(logoBitmap, null, dest, null)
+                            canvas.drawBitmap(logoBitmap, null, dest, bitmapPaint)
                         }
                     }
                     val remainingW = (contentWidth - logoOffset).toInt().coerceAtLeast(100)
@@ -1062,7 +1105,7 @@ class CertificatePdfGenerator(
                         val headerTint = Paint().apply { color = iceSurface; isAntiAlias = true }
                         canvas.drawRect(0f, 4.5f, width.toFloat(), y + blockHeight + 4f, headerTint)
                         if (logoBitmap != null && recordedLogoRect != null) {
-                            canvas.drawBitmap(logoBitmap, null, recordedLogoRect, null)
+                            canvas.drawBitmap(logoBitmap, null, recordedLogoRect, bitmapPaint)
                         }
                         canvas.save()
                         canvas.translate(marginX + logoOffset, y + 2f)
@@ -1387,30 +1430,15 @@ class CertificatePdfGenerator(
         supportingBoldPaint: TextPaint,
         linePaint: Paint,
     ) {
-        val leftColW = (contentWidth * 0.40f).toInt()
-        val sealText = buildString {
-            append("Date: $issueDateStr")
-            request.config.place?.trim()?.takeIf { it.isNotEmpty() }?.let { append("\nPlace: $it") }
-        }
-        val leftLayout = buildLayout(sealText, supportingBoldPaint, leftColW)
+        val leftColW = (contentWidth * 0.42f).toInt()
+        val sealHeadingLayout = buildLayout(
+            "Seal with Name, Designation, TNMC Registration Number and Station",
+            supportingBoldPaint,
+            leftColW,
+        )
         canvas.save()
-        canvas.translate(marginX, yStart)
-        leftLayout.draw(canvas)
-        canvas.restore()
-
-        val sealBoxTop = yStart + leftLayout.height + 6f
-        val sealBoxW = minOf(leftColW.toFloat() * 0.92f, 175f)
-        val sealStroke = Paint(linePaint).apply {
-            color = borderGrey
-            style = Paint.Style.STROKE
-            strokeWidth = 0.8f
-            pathEffect = DashPathEffect(floatArrayOf(4f, 3f), 0f)
-        }
-        canvas.drawRect(marginX, sealBoxTop, marginX + sealBoxW, sealBoxTop + sealBoxH, sealStroke)
-        val sealLabel = buildLayout("Official Seal / Stamp", supportingPaint, sealBoxW.toInt() - 8, Layout.Alignment.ALIGN_CENTER)
-        canvas.save()
-        canvas.translate(marginX + 4f, sealBoxTop + (sealBoxH - sealLabel.height) / 2f)
-        sealLabel.draw(canvas)
+        canvas.translate(marginX, yStart + sigAreaHeight)
+        sealHeadingLayout.draw(canvas)
         canvas.restore()
 
         val rightColW = doctorLayout.width.toFloat()
@@ -1504,8 +1532,9 @@ class CertificatePdfGenerator(
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         val layout = buildLayout(trimmed, paint, width)
+        val measuredH = measureLayoutHeight(layout, paint)
         var y = getY()
-        if (y + layout.height <= bottomLimit) {
+        if (y + measuredH <= bottomLimit) {
             if (draw) {
                 val c = getCanvas()
                 c.save()
@@ -1513,7 +1542,7 @@ class CertificatePdfGenerator(
                 layout.draw(c)
                 c.restore()
             }
-            setY(y + layout.height)
+            setY(y + measuredH)
             return
         }
 
@@ -1625,9 +1654,244 @@ class CertificatePdfGenerator(
             while (srcW / (inSampleSize * 2) >= reqWidth && srcH / (inSampleSize * 2) >= reqHeight) {
                 inSampleSize *= 2
             }
-            val opts = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
+            val opts = BitmapFactory.Options().apply {
+                this.inSampleSize = inSampleSize
+                this.inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
             BitmapFactory.decodeFile(file.absolutePath, opts)
         }.getOrNull()
+    }
+
+    private fun buildPatientDetailsRows(
+        patient: PatientSnapshot,
+        referenceDate: LocalDate,
+    ): List<Pair<String, String>> {
+        val rows = mutableListOf<Pair<String, String>>()
+        val fullName = "${patient.title} ${patient.fullName}".trim()
+        if (fullName.isNotEmpty()) {
+            rows += "Patient Name" to fullName
+        }
+        patient.relativeName?.trim()?.takeIf { it.isNotEmpty() }?.let { relName ->
+            val relLabel = patient.resolvedRelationshipLabel() ?: "Father / Guardian"
+            rows += relLabel to relName
+        }
+        val ageText = when (val disp = PatientAgeCalculator.resolveDisplay(patient.dobOrAge, referenceDate)) {
+            is PatientAgeDisplay.CurrentAge -> "${disp.years} years"
+            is PatientAgeDisplay.AgeAtRegistration -> "${disp.years} years (at registration)"
+            is PatientAgeDisplay.LegacyRaw -> disp.raw
+            PatientAgeDisplay.Unavailable -> null
+        }
+        val sexText = patient.gender?.trim()?.takeIf { it.isNotEmpty() }
+        val ageAndSex = listOfNotNull(ageText, sexText).joinToString(" · ")
+        if (ageAndSex.isNotEmpty()) {
+            rows += "Age & Sex" to ageAndSex
+        }
+        patient.address?.trim()?.takeIf { it.isNotEmpty() }?.let { addr ->
+            rows += "Address" to addr
+        }
+        return rows
+    }
+
+    private fun buildCertificateSpecificRows(
+        request: PdfGenerationRequest,
+        renderedWording: CertificateWordingResult?,
+    ): List<Pair<String, String>> {
+        val payload = request.payload ?: return request.config.keyFacts.ifEmpty {
+            renderedWording?.keyFacts ?: emptyList()
+        }
+        val rows = mutableListOf<Pair<String, String>>()
+        fun fmtDate(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return ""
+            return runCatching {
+                LocalDate.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE)
+                    .format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH))
+            }.getOrDefault(trimmed)
+        }
+        when (payload) {
+            is MedicalLeavePayload -> {
+                fmtDate(payload.examinationDate).takeIf { it.isNotEmpty() }?.let { rows += "Clinical Examination Date" to it }
+                if (payload.basis == MedicalLeaveBasis.UNDER_TREATMENT_SINCE && payload.treatmentStartDate.isNotBlank()) {
+                    rows += "Under Medical Care Since" to fmtDate(payload.treatmentStartDate)
+                }
+                val start = fmtDate(payload.restStartDate)
+                val end = fmtDate(payload.restEndDate)
+                if (start.isNotEmpty() && end.isNotEmpty()) {
+                    rows += "Leave Period" to "$start to $end"
+                }
+                payload.calculatedRestDays()?.let { days ->
+                    rows += "Total Duration" to NumberToWordsFormatter.formatDays(days)
+                }
+                payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let { rows += "Remarks" to it }
+            }
+            is MedicalFitnessPayload -> {
+                fmtDate(payload.examinationDate).takeIf { it.isNotEmpty() }?.let { rows += "Examination Date" to it }
+                payload.examinationPurpose.trim().takeIf { it.isNotEmpty() }?.let { rows += "Fitness Purpose" to it }
+                if (payload.fitnessDecision != FitnessDecision.UNSELECTED) {
+                    rows += "Fitness Decision" to payload.fitnessDecision.label
+                }
+                payload.remarksOrRestrictions.trim().takeIf { it.isNotEmpty() }?.let { rows += "Restrictions / Remarks" to it }
+                fmtDate(payload.validUntil).takeIf { it.isNotEmpty() }?.let { rows += "Valid Until" to it }
+            }
+            is JobJoiningFitnessPayload -> {
+                payload.employerName.trim().takeIf { it.isNotEmpty() }?.let { rows += "Employer / Organisation" to it }
+                payload.designation.trim().takeIf { it.isNotEmpty() }?.let { rows += "Designation" to it }
+                fmtDate(payload.examinationDate).takeIf { it.isNotEmpty() }?.let { rows += "Examination Date" to it }
+                if (payload.fitnessDecision != FitnessDecision.UNSELECTED) {
+                    rows += "Fitness Decision" to payload.fitnessDecision.label
+                }
+                payload.remarksOrRestrictions.trim().takeIf { it.isNotEmpty() }?.let { rows += "Restrictions / Remarks" to it }
+            }
+            is MedicalLeaveExtensionPayload -> {
+                payload.originalCertificateReference.trim().takeIf { it.isNotEmpty() }?.let { rows += "Original Certificate" to it }
+                val origS = fmtDate(payload.originalLeaveStartDate)
+                val origE = fmtDate(payload.originalLeaveEndDate)
+                if (origS.isNotEmpty() && origE.isNotEmpty()) {
+                    rows += "Original Leave Period" to "$origS to $origE"
+                }
+                val extS = fmtDate(payload.extendedLeaveStartDate)
+                val extE = fmtDate(payload.extendedLeaveEndDate)
+                if (extS.isNotEmpty() && extE.isNotEmpty()) {
+                    rows += "Extended Period" to "$extS to $extE"
+                }
+                payload.calculatedExtendedDays()?.let { days ->
+                    rows += "Extended Duration" to NumberToWordsFormatter.formatDays(days)
+                }
+                if (payload.includeDiagnosis && payload.extensionReason.isNotBlank()) {
+                    rows += "Clinical Justification" to payload.extensionReason.trim()
+                }
+                payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let { rows += "Remarks" to it }
+            }
+            is GeneralMedicalPayload -> {
+                fmtDate(payload.examinationDate).takeIf { it.isNotEmpty() }?.let { rows += "Consultation Date" to it }
+                payload.certificatePurpose.trim().takeIf { it.isNotEmpty() }?.let { rows += "Purpose" to it }
+                payload.addressee.trim().takeIf { it.isNotEmpty() }?.let { rows += "Addressed To" to it }
+                payload.doctorRemarks.trim().takeIf { it.isNotEmpty() }?.let { rows += "Remarks" to it }
+            }
+            is HospitalAdmissionPayload -> {
+                val admDate = fmtDate(payload.admissionDate)
+                val admTime = payload.admissionTime.trim()
+                if (admDate.isNotEmpty()) {
+                    rows += "Admission Date & Time" to if (admTime.isNotEmpty()) "$admDate at $admTime" else admDate
+                }
+                payload.wardOrDepartment.trim().takeIf { it.isNotEmpty() }?.let { rows += "Ward / Unit" to it }
+                payload.admissionNumber.trim().takeIf { it.isNotEmpty() }?.let { rows += "IP / Admission No." to it }
+                rows += "Admission Status" to payload.admissionStatus.label
+                fmtDate(payload.dischargeDate).takeIf { it.isNotEmpty() }?.let { rows += "Discharge Date" to it }
+                payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let { rows += "Remarks" to it }
+            }
+            is MedicalAttendancePayload -> {
+                val visits = payload.effectiveVisitDates().map { fmtDate(it) }.filter { it.isNotEmpty() }
+                if (visits.isNotEmpty()) {
+                    rows += "Attendance Date(s)" to visits.joinToString(", ")
+                }
+                val tFrom = payload.attendanceTimeFrom.trim()
+                val tTo = payload.attendanceTimeTo.trim()
+                if (tFrom.isNotEmpty() && tTo.isNotEmpty()) {
+                    rows += "Attendance Time" to "$tFrom to $tTo"
+                }
+                payload.attendancePurpose.trim().takeIf { it.isNotEmpty() }?.let { rows += "Attendance Purpose" to it }
+                payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let { rows += "Remarks" to it }
+            }
+            is TravelFitnessPayload -> {
+                fmtDate(payload.examinationDate).takeIf { it.isNotEmpty() }?.let { rows += "Examination Date" to it }
+                val tStart = fmtDate(payload.travelStartDate)
+                val tEnd = fmtDate(payload.travelEndDate)
+                if (tStart.isNotEmpty()) {
+                    rows += "Travel Date(s)" to if (tEnd.isNotEmpty()) "$tStart to $tEnd" else tStart
+                }
+                payload.travelMode.trim().takeIf { it.isNotEmpty() }?.let { rows += "Travel Mode" to it }
+                val route = listOf(payload.travelFrom.trim(), payload.travelTo.trim()).filter { it.isNotEmpty() }.joinToString(" to ")
+                if (route.isNotEmpty()) {
+                    rows += "Destination / Route" to route
+                }
+                rows += "Travel Decision" to payload.travelDecision.label
+                payload.travelRestrictions.trim().takeIf { it.isNotEmpty() }?.let { rows += "Precautions / Restrictions" to it }
+                payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let { rows += "Remarks" to it }
+            }
+            is SchoolCollegeMedicalPayload -> {
+                payload.institutionName.trim().takeIf { it.isNotEmpty() }?.let { rows += "Institution" to it }
+                payload.classOrCourse.trim().takeIf { it.isNotEmpty() }?.let { rows += "Class / Course" to it }
+                payload.rollOrAdmissionNo.trim().takeIf { it.isNotEmpty() }?.let { rows += "Roll / Admission No." to it }
+                rows += "Purpose" to payload.schoolPurpose.label
+                fmtDate(payload.examinationDate).takeIf { it.isNotEmpty() }?.let { rows += "Examination Date" to it }
+                val absS = fmtDate(payload.absenceStartDate)
+                val absE = fmtDate(payload.absenceEndDate)
+                if (absS.isNotEmpty() && absE.isNotEmpty()) {
+                    rows += "Absence Period" to "$absS to $absE"
+                }
+                payload.affectedExamDates.trim().takeIf { it.isNotEmpty() }?.let { rows += "Affected Exam Date(s)" to it }
+                payload.additionalRemarks.trim().takeIf { it.isNotEmpty() }?.let { rows += "Remarks" to it }
+            }
+        }
+        return rows
+    }
+
+    private fun drawPdfTable(
+        rows: List<Pair<String, String>>,
+        labelPaint: TextPaint,
+        valuePaint: TextPaint,
+        linePaint: Paint,
+        headerBgColor: Int?,
+        marginX: Float,
+        contentWidth: Int,
+        bottomLimit: Float,
+        draw: Boolean,
+        getCanvas: () -> Canvas,
+        getY: () -> Float,
+        setY: (Float) -> Unit,
+        onNewPage: () -> Unit,
+    ) {
+        if (rows.isEmpty()) return
+        val labelColW = (contentWidth * 0.34f).toInt().coerceAtLeast(80)
+        val valueColW = (contentWidth - labelColW - 16).coerceAtLeast(100)
+        val padY = 2f
+        val padX = 5f
+        val dividerPaint = Paint(linePaint).apply {
+            color = borderGrey
+            strokeWidth = 0.5f
+        }
+
+        rows.forEachIndexed { idx, (label, value) ->
+            val labelLayout = buildLayout(label, labelPaint, labelColW - 6)
+            val valueLayout = buildLayout(value, valuePaint, valueColW)
+            val labelH = measureLayoutHeight(labelLayout, labelPaint)
+            val valueH = measureLayoutHeight(valueLayout, valuePaint)
+            val rowH = maxOf(labelH, valueH) + (padY * 2f)
+            if (getY() + rowH > bottomLimit) {
+                onNewPage()
+            }
+            val rowTop = getY()
+            if (draw) {
+                val canvas = getCanvas()
+                if (headerBgColor != null && idx % 2 == 0) {
+                    val bgPaint = Paint().apply { color = headerBgColor; isAntiAlias = true }
+                    canvas.drawRect(marginX, rowTop, marginX + contentWidth, rowTop + rowH, bgPaint)
+                }
+                canvas.save()
+                canvas.translate(marginX + padX, rowTop + padY)
+                labelLayout.draw(canvas)
+                canvas.restore()
+
+                canvas.save()
+                canvas.translate(marginX + labelColW + padX, rowTop + padY)
+                valueLayout.draw(canvas)
+                canvas.restore()
+
+                if (idx < rows.lastIndex) {
+                    canvas.drawLine(marginX, rowTop + rowH, marginX + contentWidth, rowTop + rowH, dividerPaint)
+                } else {
+                    canvas.drawRect(
+                        marginX,
+                        rowTop + rowH,
+                        marginX + contentWidth,
+                        rowTop + rowH + 0.6f,
+                        dividerPaint,
+                    )
+                }
+            }
+            setY(rowTop + rowH)
+        }
     }
 
     private fun makeTextPaint(sizePt: Float, colorInt: Int, bold: Boolean): TextPaint =
@@ -1636,6 +1900,9 @@ class CertificatePdfGenerator(
             color = colorInt
             typeface = Typeface.create(Typeface.SANS_SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)
         }
+
+    private fun measureLayoutHeight(layout: StaticLayout, paint: TextPaint): Float =
+        minOf(layout.height.toFloat(), layout.lineCount.coerceAtLeast(1) * paint.textSize * 1.32f)
 
     private fun buildLayout(
         text: CharSequence,

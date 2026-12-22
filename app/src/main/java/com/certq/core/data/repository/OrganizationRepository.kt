@@ -113,6 +113,9 @@ class OrganizationRepository @Inject constructor(
         }
     }
 
+    fun observeArchivedInstitutes(): Flow<List<InstituteEntity>> =
+        instituteDao.observeArchivedInstitutes()
+
     fun observeInstituteDetails(instituteId: Long): Flow<InstituteDetailsData?> =
         combine(
             instituteDao.observeById(instituteId),
@@ -142,6 +145,9 @@ class OrganizationRepository @Inject constructor(
             departmentDao.searchByInstitute(instituteId, clean)
         }
     }
+
+    fun observeArchivedDepartments(instituteId: Long): Flow<List<DepartmentEntity>> =
+        departmentDao.observeArchivedByInstitute(instituteId)
 
     suspend fun getInstitute(id: Long): InstituteEntity? = instituteDao.getById(id)
 
@@ -397,6 +403,64 @@ class OrganizationRepository @Inject constructor(
                 entityId = departmentId,
                 action = "ARCHIVED",
                 summary = "Archived department ${existing.name}",
+            ),
+        )
+    }
+
+    suspend fun restoreInstitute(instituteId: Long) {
+        val existing = instituteDao.getById(instituteId) ?: return
+        instituteDao.upsert(
+            existing.copy(
+                isArchived = false,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        auditHistoryDao.insert(
+            AuditHistoryEntity(
+                entityType = "INSTITUTE",
+                entityId = instituteId,
+                action = "RESTORED",
+                summary = "Restored institute ${existing.name}",
+            ),
+        )
+    }
+
+    suspend fun restoreDepartment(departmentId: Long) {
+        val existing = departmentDao.getById(departmentId) ?: return
+        departmentDao.upsert(
+            existing.copy(
+                isArchived = false,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        auditHistoryDao.insert(
+            AuditHistoryEntity(
+                entityType = "DEPARTMENT",
+                entityId = departmentId,
+                action = "RESTORED",
+                summary = "Restored department ${existing.name}",
+            ),
+        )
+    }
+
+    suspend fun assignDoctorToDepartment(
+        doctorId: Long,
+        instituteId: Long,
+        departmentId: Long?,
+    ): Result<Unit> = runCatching {
+        val existingAssoc = doctorDao.getAssociation(doctorId, instituteId)
+            ?: throw IllegalStateException("Doctor is not associated with this institute.")
+        if (departmentId != null) {
+            val dept = departmentDao.getById(departmentId)
+                ?: throw IllegalArgumentException("Department not found.")
+            require(dept.instituteId == instituteId && !dept.isArchived) {
+                "Department must belong to the same active institute."
+            }
+        }
+        doctorDao.upsertAssociation(
+            existingAssoc.copy(
+                departmentId = departmentId,
+                isActive = true,
             ),
         )
     }

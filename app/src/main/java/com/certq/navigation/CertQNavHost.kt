@@ -1,9 +1,11 @@
 package com.certq.navigation
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,7 +24,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -107,6 +111,7 @@ fun CertQNavHost(
     val activeDoctorState by doctorViewModel.activeDoctorState.collectAsStateWithLifecycle()
     val issuedHistory by certificateHistoryViewModel.issuedHistory.collectAsStateWithLifecycle()
     val drafts by certificateDraftViewModel.drafts.collectAsStateWithLifecycle()
+    val allDrafts by certificateDraftViewModel.allDrafts.collectAsStateWithLifecycle()
     val activePatients by certificateDraftViewModel.activePatients.collectAsStateWithLifecycle()
     val doctorErrors by viewModel.doctorErrors.collectAsStateWithLifecycle()
     val instituteErrors by viewModel.instituteErrors.collectAsStateWithLifecycle()
@@ -175,10 +180,16 @@ fun CertQNavHost(
                 MaterialTheme.colorScheme.background
             },
         ) { innerPadding ->
+            val blurRadius by animateDpAsState(
+                targetValue = if (isGlobalNavExpanded && !reducedMotion && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 8.dp else 0.dp,
+                animationSpec = tween(durationMillis = if (reducedMotion) 0 else 200, easing = FastOutSlowInEasing),
+                label = "global_nav_bg_blur",
+            )
             Box(modifier = Modifier.fillMaxSize()) {
                 NavHost(
                     navController = navController,
                     startDestination = startDestination,
+                    modifier = if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier,
                 ) {
             composable(
                 route = OnboardingStep.WELCOME.route,
@@ -609,7 +620,23 @@ fun CertQNavHost(
             composable(CertQRoutes.HISTORY) {
                 CertificateHistoryScreen(
                     viewModel = certificateHistoryViewModel,
+                    activeInstituteState = activeInstituteState,
+                    activeDoctorState = activeDoctorState,
+                    allDrafts = allDrafts,
                     onOpenDetail = { certId -> navController.navigate("certificates/detail/$certId") },
+                    onOpenDraft = { draftId -> navController.navigate("certificates/draft/$draftId") },
+                    onNewCertificate = {
+                        certificateDraftViewModel.selectCertificateType(null)
+                        navController.navigate(CertQRoutes.NEW_CERTIFICATE) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onQuickStartWorkflow = { type ->
+                        certificateDraftViewModel.selectCertificateType(type)
+                        navController.navigate(CertQRoutes.NEW_CERTIFICATE) {
+                            launchSingleTop = true
+                        }
+                    },
                     onOpenSavedDrafts = { navController.navigate("certificates/drafts") },
                     contentPadding = innerPadding,
                 )
@@ -702,6 +729,8 @@ fun CertQNavHost(
                     onBack = { navController.popBackStack() },
                     onEditDoctor = { id -> navController.navigate("doctors/edit?doctorId=$id") },
                     onAddAssociation = { id -> navController.navigate("doctors/associate?doctorId=$id") },
+                    issuedCertificates = issuedHistory,
+                    onOpenCertificate = { certId -> navController.navigate("certificates/detail/$certId") },
                 )
             }
 
@@ -857,6 +886,12 @@ fun CertQNavHost(
                     onBack = { navController.popBackStack() },
                     onOpenCertificate = { linkedId -> navController.navigate("certificates/detail/$linkedId") },
                     onOpenReplacementDraft = { draftId -> navController.navigate("certificates/draft/$draftId") },
+                    onOpenHistory = {
+                        navController.navigate(CertQRoutes.HISTORY) {
+                            popUpTo(CertQRoutes.HISTORY) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    },
                 )
             }
         }

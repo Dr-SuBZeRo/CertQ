@@ -84,6 +84,14 @@ class CertificateDraftViewModel @Inject constructor(
                 initialValue = emptyList(),
             )
 
+    val allDrafts: StateFlow<List<CertificateDraftSummary>> =
+        repository.observeDrafts("", DraftListFilter.ALL)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyList(),
+            )
+
     private val _isCreatingDraft = MutableStateFlow(false)
     val isCreatingDraft: StateFlow<Boolean> = _isCreatingDraft.asStateFlow()
 

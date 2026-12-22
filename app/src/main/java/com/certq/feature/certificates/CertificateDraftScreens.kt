@@ -1,7 +1,16 @@
 package com.certq.feature.certificates
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,45 +18,49 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.MedicalInformation
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -55,7 +68,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,11 +79,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.certq.core.data.local.entity.CertificateEntity
+import com.certq.core.data.local.entity.PatientEntity
 import com.certq.core.data.repository.ActiveDoctorState
 import com.certq.core.data.repository.ActiveInstituteState
 import com.certq.core.data.repository.DraftListFilter
@@ -84,11 +109,10 @@ import com.certq.core.designsystem.component.CertQListRow
 import com.certq.core.designsystem.component.CertQPrimaryButton
 import com.certq.core.designsystem.component.CertQProgressIndicator
 import com.certq.core.designsystem.component.CertQSecondaryButton
-import com.certq.core.designsystem.component.CertQStatusBadge
 import com.certq.core.designsystem.component.InfoPanelTone
-import com.certq.core.designsystem.component.StatusBadgeTone
 import com.certq.core.designsystem.theme.CertQSpacing
 import com.certq.core.designsystem.theme.CertQTheme
+import com.certq.core.designsystem.theme.rememberReducedMotionEnabled
 import com.certq.core.domain.model.CertificateDraftStatus
 import com.certq.core.domain.model.HospitalAdmissionStatus
 import com.certq.core.domain.model.MedicalLeaveBasis
@@ -107,6 +131,7 @@ import com.certq.core.domain.model.CertificatePayload
 import com.certq.core.domain.model.CertificateType
 import com.certq.core.domain.model.CertificateWordingRenderer
 import com.certq.core.domain.model.DepartmentSnapshot
+import com.certq.core.domain.model.DoctorNameFormatter
 import com.certq.core.domain.model.DoctorSnapshot
 import com.certq.core.domain.model.FitnessDecision
 import com.certq.core.domain.model.GeneralMedicalPayload
@@ -124,6 +149,7 @@ import com.certq.core.domain.model.SignatureMode
 import com.certq.core.domain.model.TravelFitnessPayload
 import com.certq.core.domain.validation.CertificateValidationResult
 import com.certq.core.domain.validation.PatientDobAgeHelper
+import com.certq.core.domain.validation.PatientRelationshipType
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -151,7 +177,10 @@ fun NewCertificateWorkflowScreen(
     val isCreating by viewModel.isCreatingDraft.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val ext = CertQTheme.colors
-    var patientDropdownExpanded by remember { mutableStateOf(false) }
+    val reducedMotion = rememberReducedMotionEnabled()
+
+    var patientQuery by rememberSaveable { mutableStateOf("") }
+    var typesExpanded by rememberSaveable { mutableStateOf(selectedType == null) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -166,7 +195,24 @@ fun NewCertificateWorkflowScreen(
     val activeDepartment = (activeDoctorState as? ActiveDoctorState.Active)?.department
     val selectedPatient = patients.firstOrNull { it.id == selectedPatientId }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val matchingPatients = remember(patients, patientQuery) {
+        val q = patientQuery.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) {
+            patients.take(6)
+        } else {
+            patients.filter { p ->
+                p.fullName.lowercase(Locale.ROOT).contains(q) ||
+                    p.primaryContact.lowercase(Locale.ROOT).contains(q) ||
+                    p.id.toString() == q
+            }.take(8)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+    ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -175,20 +221,33 @@ fun NewCertificateWorkflowScreen(
                 top = contentPadding.calculateTopPadding() + CertQSpacing.medium,
                 bottom = contentPadding.calculateBottomPadding() + CertQSpacing.large,
             ),
-            verticalArrangement = Arrangement.spacedBy(CertQSpacing.large),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
+            // Header
+            item(key = "draft_new_header") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "New Certificate Draft",
+                        text = "Certificates",
                         style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.semantics { heading() },
                     )
                     Text(
-                        text = "Select patient, confirm active clinic & practitioner, and choose one of the nine certificate workflows. Drafts are saved locally and are not issued certificates.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ext.mutedText,
+                        text = "New Certificate Draft",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ext.interactiveAccent,
                     )
+                }
+            }
+
+            // Workflow Description & Saved Drafts Card
+            item(key = "draft_new_intro") {
+                CertificateBentoCard(
+                    eyebrow = "Draft Workspace",
+                    title = "Create Local Draft",
+                    subtitle = "Drafts are saved locally and never consume an official certificate number until issued.",
+                    icon = Icons.Rounded.History,
+                ) {
                     CertQSecondaryButton(
                         text = "Open Saved Drafts",
                         leadingIcon = Icons.Rounded.History,
@@ -197,13 +256,12 @@ fun NewCertificateWorkflowScreen(
                 }
             }
 
-            item {
-                CertQCard {
-                    Text(
-                        text = "1. Issuing Context",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+            // Issuing Context Card (read-only, no numeric prefix)
+            item(key = "draft_new_context") {
+                CertificateBentoCard(
+                    title = "Issuing Context",
+                    icon = Icons.Rounded.LocalHospital,
+                ) {
                     if (activeInstitute == null) {
                         CertQInfoPanel(
                             title = "No Active Institute Selected",
@@ -221,7 +279,8 @@ fun NewCertificateWorkflowScreen(
                             )
                             CertQGhostButton(text = "Select Doctor", onClick = onManageDoctors)
                         } else {
-                            ContextRow("Doctor", "${activeDoctor.fullName} (${activeDoctor.qualification})")
+                            ContextRow("Issuing Doctor", DoctorNameFormatter.formatDisplayName(activeDoctor.fullName))
+                            ContextRow("Qualification", activeDoctor.qualification)
                             if (activeDepartment != null) {
                                 ContextRow("Department", activeDepartment.name)
                             }
@@ -230,58 +289,134 @@ fun NewCertificateWorkflowScreen(
                 }
             }
 
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                    Text(
-                        text = "2. Patient Selection *",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    if (patients.isEmpty()) {
-                        CertQInfoPanel(
-                            title = "No Active Patients",
-                            body = "Register a patient first. Your certificate creation context will remain preserved.",
-                            tone = InfoPanelTone.INFO,
-                        )
-                    } else {
-                        ExposedDropdownMenuBox(
-                            expanded = patientDropdownExpanded,
-                            onExpandedChange = { patientDropdownExpanded = !patientDropdownExpanded },
+            // Patient Selection Card
+            item(key = "draft_new_patient") {
+                CertificateBentoCard(
+                    title = "Patient Selection",
+                    subtitle = "Search by name, patient ID, or contact number",
+                    icon = Icons.Rounded.Person,
+                    highlighted = selectedPatient != null,
+                ) {
+                    if (selectedPatient != null) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = ext.selectedSurface,
+                            border = BorderStroke(0.8.dp, ext.interactiveAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            OutlinedTextField(
-                                value = selectedPatient?.let {
-                                    "${it.title} ${it.fullName} · ${it.primaryContact}"
-                                } ?: "",
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("Select Patient *") },
-                                placeholder = { Text("Choose an active patient") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = patientDropdownExpanded) },
-                                shape = MaterialTheme.shapes.medium,
+                            Row(
                                 modifier = Modifier
-                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = CertQSpacing.minTouchTarget),
-                            )
-                            ExposedDropdownMenu(
-                                expanded = patientDropdownExpanded,
-                                onDismissRequest = { patientDropdownExpanded = false },
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                patients.forEach { patient ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text("${patient.title} ${patient.fullName} (${patient.primaryContact})")
-                                        },
-                                        onClick = {
-                                            viewModel.selectPatient(patient.id)
-                                            patientDropdownExpanded = false
-                                        },
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${selectedPatient.title} ${selectedPatient.fullName}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ext.onSelectedSurface,
+                                    )
+                                    Text(
+                                        text = "ID #${selectedPatient.id} · ${selectedPatient.primaryContact}",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFeatureSettings = CertBentoTokens.TabularFeatureSettings,
+                                        ),
+                                        color = ext.mutedText,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { viewModel.selectPatient(null) },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear selected patient",
+                                        tint = ext.interactiveAccent,
                                     )
                                 }
                             }
                         }
                     }
-                    CertQGhostButton(
+
+                    if (patients.isEmpty()) {
+                        CertQInfoPanel(
+                            title = "No Active Patients",
+                            body = "Register a patient first. Your certificate workflow selection remains preserved.",
+                            tone = InfoPanelTone.INFO,
+                        )
+                    } else {
+                        CertificateBentoTextField(
+                            value = patientQuery,
+                            onValueChange = { patientQuery = it },
+                            label = "Search Patient (Name, ID, or Contact)",
+                            reducedMotion = reducedMotion,
+                            imeAction = ImeAction.Search,
+                        )
+
+                        if (matchingPatients.isEmpty()) {
+                            Text(
+                                text = "No active patients match \"$patientQuery\".",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.mutedText,
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                matchingPatients.forEach { patient ->
+                                    val isChosen = patient.id == selectedPatientId
+                                    Surface(
+                                        onClick = { viewModel.selectPatient(patient.id) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isChosen) {
+                                            ext.selectedSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                        },
+                                        border = BorderStroke(
+                                            0.8.dp,
+                                            if (isChosen) ext.interactiveAccent else ext.subtleBorder,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = CertQSpacing.minTouchTarget),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${patient.title} ${patient.fullName}",
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = if (isChosen) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                                Text(
+                                                    text = "ID #${patient.id} · ${patient.primaryContact}",
+                                                    style = MaterialTheme.typography.bodySmall.copy(
+                                                        fontFeatureSettings = CertBentoTokens.TabularFeatureSettings,
+                                                    ),
+                                                    color = ext.mutedText,
+                                                )
+                                            }
+                                            if (isChosen) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.CheckCircle,
+                                                    contentDescription = "Selected patient",
+                                                    tint = ext.interactiveAccent,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CertQSecondaryButton(
                         text = "Register New Patient",
                         leadingIcon = Icons.Rounded.PersonAdd,
                         onClick = onRegisterNewPatient,
@@ -289,53 +424,119 @@ fun NewCertificateWorkflowScreen(
                 }
             }
 
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
-                    Text(
-                        text = "3. Certificate Type *",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    CertificateType.entries.forEach { type ->
-                        val isSelected = selectedType == type
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isSelected) MaterialTheme.colorScheme.primary else ext.subtleBorder,
-                            ),
-                            color = if (isSelected) ext.selectedSurface else MaterialTheme.colorScheme.surface,
-                            onClick = { viewModel.selectCertificateType(type) },
+            // Certificate Types Custom Accordion
+            item(key = "draft_new_types") {
+                CertificateBentoCard(
+                    title = "Certificate Types",
+                    subtitle = "Select one of the nine dedicated medical certificate workflows",
+                    icon = Icons.Rounded.MedicalInformation,
+                    highlighted = selectedType != null,
+                ) {
+                    Surface(
+                        onClick = { typesExpanded = !typesExpanded },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (typesExpanded || selectedType != null) ext.interactiveAccent else ext.subtleBorder,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 54.dp)
+                            .semantics {
+                                contentDescription = "Certificate Types accordion, ${selectedType?.displayName ?: "No type selected"}"
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(CertQSpacing.cardPadding),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(CertQSpacing.small),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MedicalInformation,
-                                    contentDescription = null,
-                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else ext.mutedText,
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Selected Workflow *",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.mutedText,
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = type.displayName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = if (isSelected) ext.onSelectedSurface else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = type.shortDescription,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = ext.mutedText,
-                                    )
-                                }
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = "Selected",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
+                                Text(
+                                    text = selectedType?.displayName ?: "Choose certificate type",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (selectedType != null) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selectedType != null) MaterialTheme.colorScheme.onSurface else ext.mutedText,
+                                )
+                            }
+                            Icon(
+                                imageVector = if (typesExpanded) {
+                                    Icons.Rounded.KeyboardArrowUp
+                                } else {
+                                    Icons.Rounded.KeyboardArrowDown
+                                },
+                                contentDescription = if (typesExpanded) "Collapse certificate types" else "Expand certificate types",
+                                tint = ext.interactiveAccent,
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = typesExpanded,
+                        enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(180)) + expandVertically(tween(180)),
+                        exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(140)) + shrinkVertically(tween(140)),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CertificateType.entries.forEach { type ->
+                                val isSelected = selectedType == type
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = CertQSpacing.minTouchTarget),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) ext.interactiveAccent else ext.subtleBorder,
+                                    ),
+                                    color = if (isSelected) {
+                                        ext.selectedSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f)
+                                    },
+                                    onClick = {
+                                        viewModel.selectCertificateType(type)
+                                        typesExpanded = false
+                                    },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MedicalInformation,
+                                            contentDescription = null,
+                                            tint = if (isSelected) ext.interactiveAccent else ext.mutedText,
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = type.displayName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isSelected) ext.onSelectedSurface else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = type.shortDescription,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = ext.mutedText,
+                                            )
+                                        }
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = "Selected",
+                                                tint = ext.interactiveAccent,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -343,28 +544,46 @@ fun NewCertificateWorkflowScreen(
                 }
             }
 
-            item {
+            // Continue Action
+            item(key = "draft_new_continue") {
                 val canContinue = activeInstitute != null &&
                     activeDoctor != null &&
                     selectedPatient != null &&
                     selectedType != null
-                CertQPrimaryButton(
-                    text = "Continue to Certificate Form",
-                    enabled = canContinue,
-                    loading = isCreating,
-                    onClick = {
-                        if (activeInstitute != null && activeDoctor != null && selectedPatient != null && selectedType != null) {
-                            viewModel.createDraftAndOpen(
-                                certificateType = selectedType!!,
-                                patientId = selectedPatient.id,
-                                doctorId = activeDoctor.id,
-                                instituteId = activeInstitute.id,
-                                departmentId = activeDepartment?.id,
-                                onCreated = onOpenDraftForm,
-                            )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!canContinue) {
+                        val missingHint = when {
+                            activeInstitute == null || activeDoctor == null ->
+                                "Configure active institute and doctor context to continue."
+                            selectedPatient == null ->
+                                "Select an active patient to continue."
+                            else ->
+                                "Select a certificate type to continue."
                         }
-                    },
-                )
+                        Text(
+                            text = missingHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.mutedText,
+                        )
+                    }
+                    CertificatePrimaryGradientButton(
+                        text = "Continue to Certificate Form",
+                        enabled = canContinue,
+                        loading = isCreating,
+                        onClick = {
+                            if (activeInstitute != null && activeDoctor != null && selectedPatient != null && selectedType != null) {
+                                viewModel.createDraftAndOpen(
+                                    certificateType = selectedType!!,
+                                    patientId = selectedPatient.id,
+                                    doctorId = activeDoctor.id,
+                                    instituteId = activeInstitute.id,
+                                    departmentId = activeDepartment?.id,
+                                    onCreated = onOpenDraftForm,
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
 
@@ -474,13 +693,86 @@ fun CertificateDraftFormScreen(
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding(),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp,
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = CertQTheme.colors.subtleBorder, thickness = 0.8.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CertificatePrimaryGradientButton(
+                            text = "Review and Preview Certificate",
+                            onClick = {
+                                val result = viewModel.validateDraft(
+                                    patientId = data.patient?.id,
+                                    doctorId = data.doctor?.id,
+                                    instituteId = data.institute?.id,
+                                    payload = currentPayload,
+                                )
+                                validationErrors = result
+                                if (result.isValid) {
+                                    viewModel.saveImmediately(
+                                        draftId = draftId,
+                                        payload = currentPayload,
+                                        markReadyForReview = true,
+                                    ) { saveRes ->
+                                        if (saveRes.isSuccess) {
+                                            onOpenReview(draftId)
+                                        }
+                                    }
+                                } else {
+                                    viewModel.saveImmediately(
+                                        draftId = draftId,
+                                        payload = currentPayload,
+                                        markReadyForReview = false,
+                                    )
+                                }
+                            },
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CertQSecondaryButton(
+                                text = "Back",
+                                onClick = {
+                                    latestSaveOnLeave()
+                                    onBack()
+                                },
+                                modifier = Modifier.weight(0.42f),
+                            )
+                            CertQSecondaryButton(
+                                text = "Save Draft",
+                                onClick = {
+                                    viewModel.saveImmediately(
+                                        draftId = draftId,
+                                        payload = currentPayload,
+                                        markReadyForReview = false,
+                                    )
+                                },
+                                modifier = Modifier.weight(0.58f),
+                            )
+                        }
+                    }
+                }
+            }
+        },
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .consumeWindowInsets(innerPadding)
-                .imePadding(),
+                .consumeWindowInsets(innerPadding),
         ) {
             Column(
                 modifier = Modifier
@@ -489,21 +781,36 @@ fun CertificateDraftFormScreen(
                     .padding(horizontal = CertQSpacing.screenHorizontalMargin, vertical = CertQSpacing.large),
                 verticalArrangement = Arrangement.spacedBy(CertQSpacing.large),
             ) {
-                CertQCard {
+                CertificateBentoCard(
+                    eyebrow = data.certificateType.displayName,
+                    title = "Context & Patient Summary",
+                    icon = Icons.Rounded.Person,
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Draft Context", style = MaterialTheme.typography.titleMedium)
-                        CertQStatusBadge(label = "Draft — Not Issued", tone = StatusBadgeTone.UNAVAILABLE)
+                        Text(
+                            text = "Status",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CertQTheme.colors.mutedText,
+                        )
+                        CertificateBentoStatusBadge(
+                            label = "Draft — Not Issued",
+                            tone = CertificateBadgeTone.DRAFT,
+                        )
                     }
+                    HorizontalDivider(color = CertQTheme.colors.subtleBorder, thickness = 0.6.dp)
                     ContextRow(
                         "Patient",
-                        data.patient?.let { "${it.title} ${it.fullName}" } ?: "Patient #${data.entity.patientId}",
+                        data.patient?.let { "${it.title} ${it.fullName} (ID #${it.id})" } ?: "Patient #${data.entity.patientId}",
                     )
                     ContextRow("Institute", data.institute?.name ?: "Institute #${data.entity.instituteId}")
-                    ContextRow("Doctor", data.doctor?.fullName ?: "Doctor #${data.entity.doctorId}")
+                    ContextRow(
+                        "Doctor",
+                        data.doctor?.let { "${DoctorNameFormatter.formatDisplayName(it.fullName)} (${it.qualification})" } ?: "Doctor #${data.entity.doctorId}",
+                    )
                     if (data.department != null) {
                         ContextRow("Department", data.department.name)
                     }
@@ -536,7 +843,12 @@ fun CertificateDraftFormScreen(
                     )
                     is MedicalAttendancePayload -> MedicalAttendanceFormFields(payload, validationErrors, onPayloadChanged)
                     is TravelFitnessPayload -> TravelFitnessFormFields(payload, validationErrors, onPayloadChanged)
-                    is SchoolCollegeMedicalPayload -> SchoolCollegeFormFields(payload, validationErrors, onPayloadChanged)
+                    is SchoolCollegeMedicalPayload -> SchoolCollegeFormFields(
+                        payload = payload,
+                        patient = data.patient,
+                        errors = validationErrors,
+                        onChange = onPayloadChanged,
+                    )
                 }
 
                 CertificatePresentationAndPrivacySection(
@@ -552,36 +864,6 @@ fun CertificateDraftFormScreen(
                         tone = InfoPanelTone.WARNING,
                     )
                 }
-
-                CertQPrimaryButton(
-                    text = "Review Draft",
-                    onClick = {
-                        val result = viewModel.validateDraft(
-                            patientId = data.patient?.id,
-                            doctorId = data.doctor?.id,
-                            instituteId = data.institute?.id,
-                            payload = currentPayload,
-                        )
-                        validationErrors = result
-                        if (result.isValid) {
-                            viewModel.saveImmediately(
-                                draftId = draftId,
-                                payload = currentPayload,
-                                markReadyForReview = true,
-                            ) { saveRes ->
-                                if (saveRes.isSuccess) {
-                                    onOpenReview(draftId)
-                                }
-                            }
-                        } else {
-                            viewModel.saveImmediately(
-                                draftId = draftId,
-                                payload = currentPayload,
-                                markReadyForReview = false,
-                            )
-                        }
-                    },
-                )
             }
         }
     }
@@ -619,6 +901,7 @@ private fun MedicalLeaveFormFields(
             value = payload.clinicalFindings,
             onValueChange = { onChange(payload.copy(clinicalFindings = it)) },
             label = if (payload.includeDiagnosis) "Clinical Findings / Medical Reason *" else "Clinical Findings / Medical Reason (Optional when disclosure is off)",
+            placeholder = "Example: Acute febrile illness",
             errorMessage = errors.errorFor("clinicalFindings"),
             singleLine = false,
             minLines = 3,
@@ -648,6 +931,7 @@ private fun MedicalLeaveFormFields(
             value = payload.additionalRemarks,
             onValueChange = { onChange(payload.copy(additionalRemarks = it)) },
             label = "Additional Remarks (Optional)",
+            placeholder = "Example: Review advised if symptoms persist",
             errorMessage = errors.errorFor("additionalRemarks"),
             singleLine = false,
             minLines = 2,
@@ -674,6 +958,7 @@ private fun MedicalFitnessFormFields(
             value = payload.examinationPurpose,
             onValueChange = { onChange(payload.copy(examinationPurpose = it)) },
             label = "Examination Purpose *",
+            placeholder = "Example: General fitness assessment",
             errorMessage = errors.errorFor("examinationPurpose"),
             imeAction = ImeAction.Next,
         )
@@ -681,6 +966,7 @@ private fun MedicalFitnessFormFields(
             value = payload.fitnessAssessment,
             onValueChange = { onChange(payload.copy(fitnessAssessment = it)) },
             label = "Clinical Fitness Assessment *",
+            placeholder = "Example: Findings documented following examination",
             errorMessage = errors.errorFor("fitnessAssessment"),
             singleLine = false,
             minLines = 3,
@@ -695,6 +981,7 @@ private fun MedicalFitnessFormFields(
             value = payload.recoveredFrom,
             onValueChange = { onChange(payload.copy(recoveredFrom = it)) },
             label = "Recovered From (Optional)",
+            placeholder = "Example: Condition as documented during assessment",
             errorMessage = errors.errorFor("recoveredFrom"),
             imeAction = ImeAction.Next,
         )
@@ -758,6 +1045,7 @@ private fun JobJoiningFormFields(
             value = payload.employerName,
             onValueChange = { onChange(payload.copy(employerName = it)) },
             label = "Employer / Organisation Name *",
+            placeholder = "Example: ABC Technologies Pvt. Ltd.",
             errorMessage = errors.errorFor("employerName"),
             imeAction = ImeAction.Next,
         )
@@ -765,6 +1053,7 @@ private fun JobJoiningFormFields(
             value = payload.designation,
             onValueChange = { onChange(payload.copy(designation = it)) },
             label = "Designation / Job Role *",
+            placeholder = "Example: Software Engineer",
             errorMessage = errors.errorFor("designation"),
             imeAction = ImeAction.Next,
         )
@@ -772,6 +1061,7 @@ private fun JobJoiningFormFields(
             value = payload.jobNature,
             onValueChange = { onChange(payload.copy(jobNature = it)) },
             label = "Nature of Duty (Optional, e.g., Sedentary, Fieldwork)",
+            placeholder = "Example: Desk-based office work",
             errorMessage = errors.errorFor("jobNature"),
             imeAction = ImeAction.Next,
         )
@@ -779,6 +1069,7 @@ private fun JobJoiningFormFields(
             value = payload.basicExamination,
             onValueChange = { onChange(payload.copy(basicExamination = it)) },
             label = "Basic Examination Summary (Optional)",
+            placeholder = "Example: Findings based on today's examination",
             errorMessage = errors.errorFor("basicExamination"),
             singleLine = false,
             minLines = 2,
@@ -788,6 +1079,7 @@ private fun JobJoiningFormFields(
             value = payload.fitnessAssessment,
             onValueChange = { onChange(payload.copy(fitnessAssessment = it)) },
             label = "Occupational Fitness Assessment *",
+            placeholder = "Example: Clinical assessment for the stated role",
             errorMessage = errors.errorFor("fitnessAssessment"),
             singleLine = false,
             minLines = 3,
@@ -845,75 +1137,54 @@ private fun LeaveExtensionFormFields(
     Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
         Text("Original Certificate & Extension", style = MaterialTheme.typography.titleLarge)
         if (eligibleParents.isNotEmpty()) {
-            ExposedDropdownMenuBox(
-                expanded = certMenuExpanded,
-                onExpandedChange = { certMenuExpanded = !certMenuExpanded },
-            ) {
-                OutlinedTextField(
-                    value = eligibleParents.firstOrNull { it.id == payload.originalCertificateId }
-                        ?.certificateNumber ?: "Select issued Medical Leave / Extension",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Link Issued Parent Certificate") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = certMenuExpanded) },
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth(),
-                )
-                ExposedDropdownMenu(
-                    expanded = certMenuExpanded,
-                    onDismissRequest = { certMenuExpanded = false },
-                ) {
-                    eligibleParents.forEach { cert ->
-                        DropdownMenuItem(
-                            text = { Text(cert.certificateNumber ?: "Certificate #${cert.id}") },
-                            onClick = {
-                                val candidatesMap = eligibleParents.associateBy { it.id }
-                                when (val resolution = resolveExtensionParentResult(cert.id, candidatesMap)) {
-                                    is ExtensionParentResolutionResult.Resolved -> {
-                                        unresolvedParentError = null
-                                        val info = resolution.info
-                                        val suggestedStart = info.suggestedNextDayStart
-                                        val parentChanged = payload.originalCertificateId != cert.id
-                                        val nextStart = if (suggestedStart != null && (parentChanged || !payload.extensionStartEditedByDoctor || payload.extendedLeaveStartDate.isBlank())) {
-                                            suggestedStart
-                                        } else {
-                                            payload.extendedLeaveStartDate
-                                        }
-                                        onChange(
-                                            payload.copy(
-                                                originalCertificateId = info.parentId,
-                                                originalCertificateReference = info.parentCertificateNumber,
-                                                originalRootCertificateId = info.rootCertificateId,
-                                                originalRootCertificateReference = info.rootCertificateNumber,
-                                                originalLeaveStartDate = info.rootStartDate,
-                                                originalLeaveEndDate = info.rootEndDate,
-                                                parentLeaveStartDate = info.parentStartDate,
-                                                parentLeaveEndDate = info.parentEndDate,
-                                                extendedLeaveStartDate = nextStart,
-                                                extensionStartEditedByDoctor = if (parentChanged) false else payload.extensionStartEditedByDoctor,
-                                                gapOrOverlapAcknowledged = false,
-                                                acknowledgedParentCertificateId = null,
-                                                acknowledgedParentReference = "",
-                                                acknowledgedRootCertificateId = null,
-                                                acknowledgedRootReference = "",
-                                                acknowledgedParentLeaveEndDate = "",
-                                                acknowledgedExtendedStartDate = "",
-                                                acknowledgedExtendedEndDate = "",
-                                            ),
-                                        )
-                                    }
-                                    is ExtensionParentResolutionResult.Unresolved -> {
-                                        unresolvedParentError = resolution.reason
-                                    }
-                                }
-                                certMenuExpanded = false
-                            },
-                        )
+            CertificateBentoDropdownField(
+                label = "Link Issued Parent Certificate",
+                selectedText = eligibleParents.firstOrNull { it.id == payload.originalCertificateId }
+                    ?.certificateNumber.orEmpty(),
+                placeholder = "Select issued Medical Leave / Extension",
+                options = eligibleParents.map { cert -> cert to (cert.certificateNumber ?: "Certificate #${cert.id}") },
+                onSelect = { cert ->
+                    val candidatesMap = eligibleParents.associateBy { it.id }
+                    when (val resolution = resolveExtensionParentResult(cert.id, candidatesMap)) {
+                        is ExtensionParentResolutionResult.Resolved -> {
+                            unresolvedParentError = null
+                            val info = resolution.info
+                            val suggestedStart = info.suggestedNextDayStart
+                            val parentChanged = payload.originalCertificateId != cert.id
+                            val nextStart = if (suggestedStart != null && (parentChanged || !payload.extensionStartEditedByDoctor || payload.extendedLeaveStartDate.isBlank())) {
+                                suggestedStart
+                            } else {
+                                payload.extendedLeaveStartDate
+                            }
+                            onChange(
+                                payload.copy(
+                                    originalCertificateId = info.parentId,
+                                    originalCertificateReference = info.parentCertificateNumber,
+                                    originalRootCertificateId = info.rootCertificateId,
+                                    originalRootCertificateReference = info.rootCertificateNumber,
+                                    originalLeaveStartDate = info.rootStartDate,
+                                    originalLeaveEndDate = info.rootEndDate,
+                                    parentLeaveStartDate = info.parentStartDate,
+                                    parentLeaveEndDate = info.parentEndDate,
+                                    extendedLeaveStartDate = nextStart,
+                                    extensionStartEditedByDoctor = if (parentChanged) false else payload.extensionStartEditedByDoctor,
+                                    gapOrOverlapAcknowledged = false,
+                                    acknowledgedParentCertificateId = null,
+                                    acknowledgedParentReference = "",
+                                    acknowledgedRootCertificateId = null,
+                                    acknowledgedRootReference = "",
+                                    acknowledgedParentLeaveEndDate = "",
+                                    acknowledgedExtendedStartDate = "",
+                                    acknowledgedExtendedEndDate = "",
+                                ),
+                            )
+                        }
+                        is ExtensionParentResolutionResult.Unresolved -> {
+                            unresolvedParentError = resolution.reason
+                        }
                     }
-                }
-            }
+                },
+            )
         }
         unresolvedParentError?.let { errMsg ->
             CertQInfoPanel(
@@ -1119,6 +1390,7 @@ private fun LeaveExtensionFormFields(
             value = payload.extensionReason,
             onValueChange = { onChange(payload.copy(extensionReason = it)) },
             label = "Reason for Extension *",
+            placeholder = "Example: Continued recovery requiring additional rest",
             errorMessage = errors.errorFor("extensionReason"),
             singleLine = false,
             minLines = 3,
@@ -1128,6 +1400,7 @@ private fun LeaveExtensionFormFields(
             value = payload.additionalRemarks,
             onValueChange = { onChange(payload.copy(additionalRemarks = it)) },
             label = "Additional Remarks (Optional)",
+            placeholder = "Example: Follow-up assessment advised",
             errorMessage = errors.errorFor("additionalRemarks"),
             singleLine = false,
             minLines = 2,
@@ -1154,6 +1427,7 @@ private fun GeneralMedicalFormFields(
             value = payload.certificatePurpose,
             onValueChange = { onChange(payload.copy(certificatePurpose = it)) },
             label = "Certificate Purpose *",
+            placeholder = "Example: Submission to educational institution",
             errorMessage = errors.errorFor("certificatePurpose"),
             imeAction = ImeAction.Next,
         )
@@ -1161,6 +1435,7 @@ private fun GeneralMedicalFormFields(
             value = payload.clinicalFindings,
             onValueChange = { onChange(payload.copy(clinicalFindings = it)) },
             label = "Relevant Findings / Medical Information *",
+            placeholder = "Example: Summary based on the consultation and examination",
             errorMessage = errors.errorFor("clinicalFindings"),
             singleLine = false,
             minLines = 3,
@@ -1233,6 +1508,7 @@ private fun HospitalAdmissionFormFields(
             value = payload.wardOrDepartment,
             onValueChange = { onChange(payload.copy(wardOrDepartment = it)) },
             label = "Ward / Unit (Optional)",
+            placeholder = "Example: General Medicine Ward",
             errorMessage = errors.errorFor("wardOrDepartment"),
             imeAction = ImeAction.Next,
         )
@@ -1240,6 +1516,7 @@ private fun HospitalAdmissionFormFields(
             value = payload.admissionPurpose,
             onValueChange = { onChange(payload.copy(admissionPurpose = it)) },
             label = "Admission Purpose / Reason *",
+            placeholder = "Example: Reason for admission as clinically assessed",
             errorMessage = errors.errorFor("admissionPurpose"),
             singleLine = false,
             minLines = 3,
@@ -1371,6 +1648,7 @@ private fun MedicalAttendanceFormFields(
             value = payload.attendancePurpose,
             onValueChange = { onChange(payload.copy(attendancePurpose = it)) },
             label = "Examination / Attendance Purpose *",
+            placeholder = "Example: Medical consultation",
             errorMessage = errors.errorFor("attendancePurpose"),
             imeAction = ImeAction.Next,
         )
@@ -1378,6 +1656,7 @@ private fun MedicalAttendanceFormFields(
             value = payload.attendanceDetails,
             onValueChange = { onChange(payload.copy(attendanceDetails = it)) },
             label = "Attendance Details (Optional)",
+            placeholder = "Example: Attended for clinical evaluation",
             errorMessage = errors.errorFor("attendanceDetails"),
             singleLine = false,
             minLines = 2,
@@ -1439,6 +1718,7 @@ private fun TravelFitnessFormFields(
             value = payload.travelTo,
             onValueChange = { onChange(payload.copy(travelTo = it)) },
             label = "Travel Destination (Optional)",
+            placeholder = "Example: Chennai to New Delhi",
             errorMessage = errors.errorFor("travelTo"),
             imeAction = ImeAction.Next,
         )
@@ -1479,6 +1759,7 @@ private fun TravelFitnessFormFields(
             } else {
                 "Relevant Travel Restrictions (Optional)"
             },
+            placeholder = "Example: Carry prescribed medication and follow medical advice",
             errorMessage = errors.errorFor("travelRestrictions"),
             singleLine = false,
             minLines = 2,
@@ -1488,6 +1769,7 @@ private fun TravelFitnessFormFields(
             value = payload.additionalRemarks,
             onValueChange = { onChange(payload.copy(additionalRemarks = it)) },
             label = "Additional Remarks (Optional)",
+            placeholder = "Example: Validity as specified by the practitioner",
             errorMessage = errors.errorFor("additionalRemarks"),
             singleLine = false,
             minLines = 2,
@@ -1499,15 +1781,30 @@ private fun TravelFitnessFormFields(
 @Composable
 private fun SchoolCollegeFormFields(
     payload: SchoolCollegeMedicalPayload,
+    patient: PatientEntity?,
     errors: CertificateValidationResult,
     onChange: (SchoolCollegeMedicalPayload) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
         Text("School / College Certificate Details", style = MaterialTheme.typography.titleLarge)
+        val recordedGuardian = patient?.relativeName?.trim()?.takeIf { it.isNotEmpty() }
+        if (recordedGuardian != null) {
+            val relationLabel = when (val relType = PatientRelationshipType.fromStored(patient.relationshipType)) {
+                PatientRelationshipType.OTHER -> patient.customRelationship?.trim()?.ifBlank { null } ?: relType.label
+                null -> "Parent / Guardian"
+                else -> relType.label
+            }
+            CertQInfoPanel(
+                title = "Guardian / Relative (from Patient Record)",
+                body = "$relationLabel: $recordedGuardian",
+                tone = InfoPanelTone.INFO,
+            )
+        }
         CertQFormTextField(
             value = payload.institutionName,
             onValueChange = { onChange(payload.copy(institutionName = it)) },
             label = "School / College Name *",
+            placeholder = "Example: ABC Higher Secondary School",
             errorMessage = errors.errorFor("institutionName"),
             imeAction = ImeAction.Next,
         )
@@ -1515,6 +1812,7 @@ private fun SchoolCollegeFormFields(
             value = payload.classOrCourse,
             onValueChange = { onChange(payload.copy(classOrCourse = it)) },
             label = "Class / Course (Optional)",
+            placeholder = "Example: Grade 10",
             errorMessage = errors.errorFor("classOrCourse"),
             imeAction = ImeAction.Next,
         )
@@ -1522,21 +1820,8 @@ private fun SchoolCollegeFormFields(
             value = payload.rollOrAdmissionNo,
             onValueChange = { onChange(payload.copy(rollOrAdmissionNo = it)) },
             label = "Roll / Admission Number (Optional)",
+            placeholder = "Example: 2026-104",
             errorMessage = errors.errorFor("rollOrAdmissionNo"),
-            imeAction = ImeAction.Next,
-        )
-        CertQFormTextField(
-            value = payload.guardianName,
-            onValueChange = { onChange(payload.copy(guardianName = it)) },
-            label = "Parent / Guardian Name (Optional)",
-            errorMessage = errors.errorFor("guardianName"),
-            imeAction = ImeAction.Next,
-        )
-        CertQFormTextField(
-            value = payload.guardianRelation,
-            onValueChange = { onChange(payload.copy(guardianRelation = it)) },
-            label = "Guardian Relationship (Optional, e.g., Father, Mother)",
-            errorMessage = errors.errorFor("guardianRelation"),
             imeAction = ImeAction.Next,
         )
         CertQEnumDropdown(
@@ -1584,6 +1869,7 @@ private fun SchoolCollegeFormFields(
             value = payload.medicalAssessment,
             onValueChange = { onChange(payload.copy(medicalAssessment = it)) },
             label = if (payload.includeDiagnosis) "Medical Assessment *" else "Medical Assessment (Optional when disclosure is off)",
+            placeholder = "Example: Medical assessment and recommended absence period",
             errorMessage = errors.errorFor("medicalAssessment"),
             singleLine = false,
             minLines = 3,
@@ -1624,8 +1910,10 @@ private fun CertificatePresentationAndPrivacySection(
         is SchoolCollegeMedicalPayload -> payload.copy(includeDiagnosis = includeDiagnosis, addressee = addressee, pronounChoice = pronounChoice)
     }
 
-    CertQCard {
-        Text("Privacy & Presentation", style = MaterialTheme.typography.titleMedium)
+    CertificateBentoCard(
+        eyebrow = "Privacy & Presentation",
+        title = "Disclosure & Addressee",
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1657,17 +1945,17 @@ private fun CertificatePresentationAndPrivacySection(
             options = PronounChoice.entries.map { it to it.label },
             onSelect = { onChange(updateCommon(pronounChoice = it)) },
         )
-        CertQFormTextField(
+        CertificateBentoTextField(
             value = payload.addressee,
             onValueChange = { onChange(updateCommon(addressee = it)) },
             label = "Recipient / Addressee (Optional, e.g., The Principal)",
+            placeholder = "Example: The Principal, ABC College",
             errorMessage = errors.errorFor("addressee"),
             imeAction = ImeAction.Done,
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> CertQEnumDropdown(
     label: String,
@@ -1676,93 +1964,36 @@ private fun <T> CertQEnumDropdown(
     onSelect: (T) -> Unit,
     errorMessage: String? = null,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { expanded = !expanded },
-        ) {
-            OutlinedTextField(
-                value = selectedLabel,
-                onValueChange = {},
-                readOnly = true,
-                label = { Text(label) },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                isError = errorMessage != null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-            )
-            ExposedDropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-            ) {
-                options.forEach { (item, itemLabel) ->
-                    DropdownMenuItem(
-                        text = { Text(itemLabel) },
-                        onClick = {
-                            onSelect(item)
-                            expanded = false
-                        },
-                    )
-                }
-            }
-        }
-        if (errorMessage != null) {
-            Text(
-                text = errorMessage,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-    }
+    CertificateBentoDropdownField(
+        label = label,
+        selectedText = selectedLabel,
+        placeholder = "Select $label",
+        options = options,
+        onSelect = onSelect,
+        errorMessage = errorMessage,
+    )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FitnessDecisionDropdown(
     selected: FitnessDecision,
     errorMessage: String?,
     onSelect: (FitnessDecision) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = !expanded },
-    ) {
-        OutlinedTextField(
-            value = selected.label,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Fitness Decision *") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            isError = errorMessage != null,
-            supportingText = errorMessage?.let { msg -> { Text(msg) } },
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = CertQSpacing.minTouchTarget),
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            FitnessDecision.entries.filter { it != FitnessDecision.UNSELECTED }.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.label) },
-                    onClick = {
-                        onSelect(option)
-                        expanded = false
-                    },
-                )
-            }
-        }
+    val options = remember {
+        FitnessDecision.entries.filter { it != FitnessDecision.UNSELECTED }.map { it to it.label }
     }
+    CertificateBentoDropdownField(
+        label = "Fitness Decision",
+        selectedText = if (selected == FitnessDecision.UNSELECTED) "" else selected.label,
+        placeholder = "Select fitness decision",
+        options = options,
+        onSelect = onSelect,
+        isRequired = true,
+        errorMessage = errorMessage,
+    )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CertQDateField(
     value: String,
@@ -1770,63 +2001,14 @@ private fun CertQDateField(
     errorMessage: String?,
     onDateSelected: (String) -> Unit,
 ) {
-    var showPicker by remember { mutableStateOf(false) }
-    val parsed = runCatching { LocalDate.parse(value.trim(), DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
-    val displayValue = parsed?.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH)) ?: ""
-
-    Box(modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = displayValue,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            placeholder = { Text("Tap to select date") },
-            trailingIcon = {
-                IconButton(onClick = { showPicker = true }) {
-                    Icon(Icons.Rounded.CalendarMonth, contentDescription = "Select date")
-                }
-            },
-            isError = errorMessage != null,
-            supportingText = errorMessage?.let { msg -> { Text(msg) } },
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = CertQSpacing.minTouchTarget),
-        )
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .clickable { showPicker = true },
-        )
-    }
-
-    if (showPicker) {
-        val initialMillis = parsed?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
-        val state = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
-        DatePickerDialog(
-            onDismissRequest = { showPicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        state.selectedDateMillis?.let { millis ->
-                            val date = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                            onDateSelected(date.format(DateTimeFormatter.ISO_LOCAL_DATE))
-                        }
-                        showPicker = false
-                    },
-                ) {
-                    Text("Confirm")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPicker = false }) {
-                    Text("Cancel")
-                }
-            },
-        ) {
-            DatePicker(state = state)
-        }
-    }
+    CertificateBentoDateField(
+        label = label,
+        isoDateValue = value,
+        onDateSelected = onDateSelected,
+        errorMessage = errorMessage,
+        allowFutureDates = true,
+        allowClear = false,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -1879,37 +2061,73 @@ fun CertificateDraftReviewScreen(
     }
 
     if (showIssueConfirmDialog && data != null) {
-        AlertDialog(
-            onDismissRequest = { showIssueConfirmDialog = false },
-            title = { Text("Issue Certificate Permanently?") },
-            text = {
-                Text(
-                    "Issuing allocates a permanent certificate number, captures immutable identity snapshots, and generates the final ${selectedPaperSize.id} PDF. Issued certificates cannot be edited.",
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showIssueConfirmDialog = false
-                        viewModel.issueDraft(
-                            draftId = draftId,
-                            paperSize = selectedPaperSize,
-                            place = placeText,
-                            customWording = wordingText,
-                            doctorConfirmed = doctorConfirmed,
-                            onIssued = onIssued,
-                        )
+        val isDark = isSystemInDarkTheme()
+        val modalBg = if (isDark) CertBentoTokens.ModalSurfaceDark else MaterialTheme.colorScheme.surface
+        Dialog(
+            onDismissRequest = { if (!isIssuing) showIssueConfirmDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .drawWithContent {
+                        drawContent()
+                        if (isDark) {
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.08f),
+                                start = Offset(20.dp.toPx(), 1.dp.toPx()),
+                                end = Offset(size.width - 20.dp.toPx(), 1.dp.toPx()),
+                                strokeWidth = 1.dp.toPx(),
+                            )
+                        }
                     },
+                shape = RoundedCornerShape(20.dp),
+                color = modalBg,
+                border = BorderStroke(0.9.dp, CertQTheme.colors.subtleBorder),
+                shadowElevation = 12.dp,
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text("Confirm & Issue")
+                    Text(
+                        text = "Issue certificate permanently?",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        text = "I confirm that I have reviewed the information and clinical details in this certificate and that the content accurately reflects my assessment and professional judgment.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CertQTheme.colors.mutedText,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CertificatePrimaryGradientButton(
+                            text = "Confirm & Issue",
+                            loading = isIssuing,
+                            onClick = {
+                                showIssueConfirmDialog = false
+                                viewModel.issueDraft(
+                                    draftId = draftId,
+                                    paperSize = selectedPaperSize,
+                                    place = placeText,
+                                    customWording = wordingText,
+                                    doctorConfirmed = doctorConfirmed,
+                                    onIssued = onIssued,
+                                )
+                            },
+                        )
+                        CertQSecondaryButton(
+                            text = "Cancel",
+                            enabled = !isIssuing,
+                            onClick = { showIssueConfirmDialog = false },
+                        )
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showIssueConfirmDialog = false }) {
-                    Text("Cancel")
-                }
-            },
-        )
+            }
+        }
     }
 
     Scaffold(
@@ -1945,41 +2163,50 @@ fun CertificateDraftReviewScreen(
             ?: SignatureMode.MANUAL_PRINT_AND_SIGN
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
             contentPadding = PaddingValues(
                 start = CertQSpacing.screenHorizontalMargin,
                 end = CertQSpacing.screenHorizontalMargin,
                 top = innerPadding.calculateTopPadding() + CertQSpacing.medium,
                 bottom = innerPadding.calculateBottomPadding() + CertQSpacing.extraLarge,
             ),
-            verticalArrangement = Arrangement.spacedBy(CertQSpacing.large),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item {
-                CertQInfoPanel(
-                    title = "Draft — Not Issued",
-                    body = "Number Preview: $numberingPreview (Preview only — not an allocated number. Official number and PDF are created only when you confirm issuance.)",
-                    tone = InfoPanelTone.WARNING,
-                )
-            }
-
-            item {
-                CertQCard {
+            item(key = "review_identity_context") {
+                CertificateBentoCard(
+                    eyebrow = "Certificate Review",
+                    title = "Identity & Context",
+                    icon = Icons.Rounded.Person,
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Identity & Context", style = MaterialTheme.typography.titleMedium)
-                        CertQStatusBadge(
+                        Text(
+                            text = "Preview Number: $numberingPreview",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFeatureSettings = CertBentoTokens.TabularFeatureSettings,
+                            ),
+                            color = CertQTheme.colors.interactiveAccent,
+                        )
+                        CertificateBentoStatusBadge(
                             label = data.draftStatus.label,
-                            tone = if (data.validation.isValid) StatusBadgeTone.ENABLED else StatusBadgeTone.UNAVAILABLE,
+                            tone = if (data.validation.isValid) {
+                                CertificateBadgeTone.DRAFT
+                            } else {
+                                CertificateBadgeTone.VOIDED
+                            },
                         )
                     }
+                    HorizontalDivider(color = CertQTheme.colors.subtleBorder, thickness = 0.6.dp)
                     ContextRow("Certificate Type", data.certificateType.displayName)
                     ContextRow(
                         "Patient",
                         data.patient?.let {
-                            "${it.title} ${it.fullName} (${PatientDobAgeHelper.formatDisplay(it.dobOrAge)}) · ${it.primaryContact}"
+                            "${it.title} ${it.fullName} (ID #${it.id}) · ${PatientDobAgeHelper.formatDisplay(it.dobOrAge)} · ${it.primaryContact}"
                         } ?: "Patient #${data.entity.patientId}",
                     )
                     if (data.patient != null) {
@@ -1999,7 +2226,7 @@ fun CertificateDraftReviewScreen(
                     ContextRow(
                         "Doctor",
                         data.doctor?.let {
-                            "${it.fullName} (${it.qualification})\n${it.medicalCouncil} · Reg: ${it.registrationNumber}"
+                            "${DoctorNameFormatter.formatDisplayName(it.fullName)} (${it.qualification})\n${it.medicalCouncil} · Reg: ${it.registrationNumber}"
                         } ?: "Doctor #${data.entity.doctorId}",
                     )
                     ContextRow("Signature Mode", sigMode.label)
@@ -2014,9 +2241,11 @@ fun CertificateDraftReviewScreen(
                 }
             }
 
-            item {
-                CertQCard {
-                    Text("Entered Certificate Information", style = MaterialTheme.typography.titleMedium)
+            item(key = "review_details_summary") {
+                CertificateBentoCard(
+                    title = "Certificate Details Summary",
+                    icon = Icons.Rounded.Description,
+                ) {
                     ContextRow(
                         "Diagnosis Disclosure",
                         if (data.payload.includeDiagnosis) "Included in certificate" else "Hidden (Privacy Default)",
@@ -2030,7 +2259,7 @@ fun CertificateDraftReviewScreen(
             }
 
             if (data.validation.warnings.isNotEmpty()) {
-                item {
+                item(key = "review_warnings") {
                     Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
                         data.validation.warnings.forEach { warningMsg ->
                             CertQInfoPanel(
@@ -2043,9 +2272,11 @@ fun CertificateDraftReviewScreen(
                 }
             }
 
-            item {
-                CertQCard {
-                    Text("PDF Options & Final Wording", style = MaterialTheme.typography.titleMedium)
+            item(key = "review_pdf_wording") {
+                CertificateBentoCard(
+                    title = "PDF Options & Final Wording",
+                    icon = Icons.Rounded.PictureAsPdf,
+                ) {
                     Text(
                         text = "Paper Size",
                         style = MaterialTheme.typography.bodyMedium,
@@ -2063,13 +2294,13 @@ fun CertificateDraftReviewScreen(
                             )
                         }
                     }
-                    CertQFormTextField(
+                    CertificateBentoTextField(
                         value = placeText,
                         onValueChange = { placeText = it },
                         label = "Place (Optional, e.g., City)",
                         imeAction = ImeAction.Next,
                     )
-                    CertQFormTextField(
+                    CertificateBentoTextField(
                         value = wordingText,
                         onValueChange = { wordingText = it },
                         label = "Final Certificate Wording (Editable)",
@@ -2081,72 +2312,71 @@ fun CertificateDraftReviewScreen(
             }
 
             if (data.draftStatus.isEditable) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { doctorConfirmed = !doctorConfirmed }
-                            .padding(vertical = CertQSpacing.small),
-                        verticalAlignment = Alignment.CenterVertically,
+                item(key = "review_declaration") {
+                    CertificateBentoCard(
+                        title = "Declaration & Confirmation",
+                        highlighted = doctorConfirmed,
                     ) {
-                        Checkbox(
-                            checked = doctorConfirmed,
-                            onCheckedChange = { doctorConfirmed = it },
-                        )
-                        Text(
-                            text = "I confirm that I have reviewed the information and clinical details in this certificate, and that the contents accurately reflect my assessment and professional judgement.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(start = CertQSpacing.small),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = CertQSpacing.minTouchTarget)
+                                .clickable(role = Role.Checkbox) { doctorConfirmed = !doctorConfirmed }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = doctorConfirmed,
+                                onCheckedChange = { doctorConfirmed = it },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = CertBentoTokens.ClinicalCyan,
+                                    checkmarkColor = Color(0xFF0B1117),
+                                ),
+                            )
+                            Text(
+                                text = "I confirm that I have reviewed the information and clinical details in this certificate, and that the contents accurately reflect my assessment and professional judgement.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(start = CertQSpacing.small),
+                            )
+                        }
                     }
                 }
             }
 
-            item {
-                val reviewContext = LocalContext.current
+            item(key = "review_actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(CertQSpacing.small)) {
                     if (data.draftStatus.isEditable) {
-                        CertQSecondaryButton(
-                            text = "Preview PDF",
-                            leadingIcon = Icons.Rounded.PictureAsPdf,
-                            onClick = {
-                                viewModel.previewDraftPdf(
-                                    draftId = draftId,
-                                    paperSize = selectedPaperSize,
-                                    place = placeText,
-                                    customWording = wordingText,
-                                ) { file ->
-                                    CertificatePrintAndShareHelper.openPdfPreview(reviewContext, file)
-                                        .onFailure { err ->
-                                            android.widget.Toast.makeText(
-                                                reviewContext,
-                                                err.message ?: "No PDF viewer app available.",
-                                                android.widget.Toast.LENGTH_SHORT,
-                                            ).show()
-                                        }
-                                }
-                            },
-                        )
-                        CertQPrimaryButton(
+                        CertificatePrimaryGradientButton(
                             text = "Issue Certificate",
                             leadingIcon = Icons.Rounded.CheckCircle,
                             enabled = data.validation.isValid && doctorConfirmed,
                             loading = isIssuing,
                             onClick = { showIssueConfirmDialog = true },
                         )
-                        CertQSecondaryButton(
-                            text = "Edit Draft",
-                            leadingIcon = Icons.Rounded.Edit,
-                            onClick = { onEditDraft(draftId) },
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CertQSecondaryButton(
+                                text = "Edit Draft",
+                                leadingIcon = Icons.Rounded.Edit,
+                                onClick = { onEditDraft(draftId) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            CertQSecondaryButton(
+                                text = "Back to Form",
+                                onClick = onBack,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                         CertQGhostButton(
                             text = "Archive Draft",
                             leadingIcon = Icons.Rounded.Archive,
                             onClick = { viewModel.archiveDraft(draftId) },
                         )
                     } else {
-                        CertQPrimaryButton(
+                        CertificatePrimaryGradientButton(
                             text = "Restore Draft for Editing",
                             leadingIcon = Icons.Rounded.Restore,
                             onClick = { viewModel.restoreDraft(draftId) },
@@ -2187,26 +2417,17 @@ fun CertificateDraftListScreen(
     }
 
     if (deleteCandidateId != null) {
-        AlertDialog(
-            onDismissRequest = { deleteCandidateId = null },
-            title = { Text("Delete Draft?") },
-            text = { Text("This permanently removes the unfinished draft. Issued certificates are never affected.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val id = deleteCandidateId
-                        deleteCandidateId = null
-                        if (id != null) viewModel.deleteDraftSafely(id)
-                    },
-                ) {
-                    Text("Delete")
-                }
+        com.certq.core.designsystem.component.BentoConfirmationDialog(
+            title = "Delete Draft?",
+            message = "This permanently removes the unfinished draft. Issued certificates are never affected.",
+            confirmText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                val id = deleteCandidateId
+                deleteCandidateId = null
+                if (id != null) viewModel.deleteDraftSafely(id)
             },
-            dismissButton = {
-                TextButton(onClick = { deleteCandidateId = null }) {
-                    Text("Cancel")
-                }
-            },
+            onDismiss = { deleteCandidateId = null },
         )
     }
 

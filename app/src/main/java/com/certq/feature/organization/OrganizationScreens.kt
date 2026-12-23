@@ -1260,10 +1260,11 @@ fun DepartmentListScreen(
     val selectedDept = selectedDepartmentId?.let { id ->
         (departments + archivedDepartments).firstOrNull { it.id == id }
     }
-    if (selectedDept != null && details != null) {
+    val currentDetails = details
+    if (selectedDept != null && currentDetails != null) {
         DepartmentDetailsContent(
             department = selectedDept,
-            instituteDetails = details!!,
+            instituteDetails = currentDetails,
             viewModel = viewModel,
             onBack = { selectedDepartmentId = null },
             onEdit = { onEditDepartment(selectedDept.id) },

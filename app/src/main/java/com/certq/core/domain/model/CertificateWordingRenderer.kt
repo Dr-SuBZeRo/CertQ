@@ -66,16 +66,39 @@ object CertificateWordingValidation {
         "day(s)",
     )
 
-    fun validateText(text: String): CertificateWordingValidationResult {
+    private val UNRESOLVED_PLACEHOLDER_PATTERNS = listOf(
+        Regex("\\{\\{[^}]+\\}\\}"),
+        Regex("\\$\\{[^}]+\\}"),
+        Regex("\\[[A-Z0-9_]{3,}\\]"),
+        Regex("<[A-Z0-9_]{3,}>"),
+    )
+
+    fun validateText(text: String): CertificateWordingValidationResult =
+        validateForIssuance(text = text, requireStandardOpening = true)
+
+    fun validateForIssuance(
+        text: String,
+        requireStandardOpening: Boolean = true,
+    ): CertificateWordingValidationResult {
         val trimmed = text.trim()
         val violations = mutableListOf<String>()
-        if (!trimmed.startsWith("This is to certify that")) {
+        if (trimmed.isEmpty()) {
+            violations += "Certificate wording cannot be empty."
+        } else if (trimmed.length < 10) {
+            violations += "Certificate wording is too short."
+        } else if (requireStandardOpening && !trimmed.startsWith("This is to certify that")) {
             violations += "Wording must open with \"This is to certify that\"."
         }
         val lower = trimmed.lowercase(Locale.ROOT)
         for (phrase in BANNED_PHRASES) {
             if (lower.contains(phrase)) {
                 violations += "Wording contains banned phrase: \"$phrase\"."
+            }
+        }
+        for (pattern in UNRESOLVED_PLACEHOLDER_PATTERNS) {
+            val match = pattern.find(trimmed)
+            if (match != null) {
+                violations += "Wording contains unresolved template placeholder: \"${match.value}\"."
             }
         }
         return CertificateWordingValidationResult(

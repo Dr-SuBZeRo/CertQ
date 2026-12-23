@@ -19,8 +19,24 @@ import java.io.FileOutputStream
 
 object CertificatePrintAndShareHelper {
 
-    fun createReadOnlyUri(context: Context, pdfFile: File): Uri =
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
+    fun stageSharePdfFile(context: Context, pdfFile: File): File {
+        require(pdfFile.exists() && pdfFile.isFile) { "Certificate PDF file is missing." }
+        val sharedDir = File(context.cacheDir, "shared_pdfs").apply { mkdirs() }
+        val sharedCanonical = sharedDir.canonicalFile
+        val srcCanonical = pdfFile.canonicalFile
+        val prefix = sharedCanonical.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+        if (srcCanonical.path.startsWith(prefix)) {
+            return srcCanonical
+        }
+        val stagedTarget = File(sharedCanonical, pdfFile.name)
+        pdfFile.copyTo(stagedTarget, overwrite = true)
+        return stagedTarget
+    }
+
+    fun createReadOnlyUri(context: Context, pdfFile: File): Uri {
+        val shareableFile = stageSharePdfFile(context, pdfFile)
+        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareableFile)
+    }
 
     fun printPdf(
         context: Context,

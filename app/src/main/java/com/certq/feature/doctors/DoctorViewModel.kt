@@ -134,32 +134,37 @@ class DoctorViewModel @Inject constructor(
         if (!validation.isValid) return
 
         viewModelScope.launch {
-            val savedDoctorId = doctorRepository.saveDoctor(
-                existingId = existingId,
-                fullName = fullName,
-                qualification = qualification,
-                specialization = specialization,
-                medicalCouncilId = medicalCouncilId,
-                medicalCouncil = medicalCouncil,
-                registrationNumber = registrationNumber,
-                registrationDate = registrationDate,
-                hprId = hprId,
-                contactNumber = contactNumber,
-                email = email,
-                photoPath = photoPath,
-                signatureMode = signatureMode,
-                signatureAssetPath = signatureAssetPath,
-                signatureAssetUpdate = signatureAssetUpdate,
-            )
-            if (associateInstituteId != null) {
-                doctorRepository.associateDoctorWithInstitute(
-                    doctorId = savedDoctorId,
-                    instituteId = associateInstituteId,
-                    departmentId = associateDepartmentId,
-                    isPrimary = associateIsPrimary,
+            runCatching {
+                val savedDoctorId = doctorRepository.saveDoctor(
+                    existingId = existingId,
+                    fullName = fullName,
+                    qualification = qualification,
+                    specialization = specialization,
+                    medicalCouncilId = medicalCouncilId,
+                    medicalCouncil = medicalCouncil,
+                    registrationNumber = registrationNumber,
+                    registrationDate = registrationDate,
+                    hprId = hprId,
+                    contactNumber = contactNumber,
+                    email = email,
+                    photoPath = photoPath,
+                    signatureMode = signatureMode,
+                    signatureAssetPath = signatureAssetPath,
+                    signatureAssetUpdate = signatureAssetUpdate,
                 )
+                if (associateInstituteId != null) {
+                    doctorRepository.associateDoctorWithInstitute(
+                        doctorId = savedDoctorId,
+                        instituteId = associateInstituteId,
+                        departmentId = associateDepartmentId,
+                        isPrimary = associateIsPrimary,
+                    )
+                }
+            }.onSuccess {
+                _events.emit(DoctorUiEvent.SavedAndNavigateBack)
+            }.onFailure { err ->
+                _events.emit(DoctorUiEvent.Message(err.message ?: "Unable to save doctor profile."))
             }
-            _events.emit(DoctorUiEvent.SavedAndNavigateBack)
         }
     }
 

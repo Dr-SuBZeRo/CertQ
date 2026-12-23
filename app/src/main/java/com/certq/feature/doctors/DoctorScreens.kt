@@ -1093,7 +1093,7 @@ fun DoctorDetailsScreen(
         val doc = data.doctor
         val isCurrentActive = doc.id == activeDocId
         val sigModeLabel = SignatureMode.entries.firstOrNull { it.name == doc.signatureMode }?.label ?: doc.signatureMode
-        val photoThumb = remember(doc.photoPath) { InstituteMediaAssetManager.decodeThumbnail(context, doc.photoPath) }
+        val photoThumb = remember(doc.photoPath) { InstituteMediaAssetManager.decodeDoctorThumbnail(context, doc.photoPath) }
         val doctorCertificates = remember(issuedCertificates, doc.fullName) {
             val formattedDoc = DoctorNameFormatter.formatDisplayName(doc.fullName)
             issuedCertificates.filter {

@@ -136,42 +136,104 @@ object InstituteMediaAssetManager {
     fun resolveAssetFile(baseFilesDir: File?, storedPath: String?): File? {
         val raw = storedPath?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (raw.indexOf('\u0000') >= 0) return null
+        if (baseFilesDir == null) return null
         val candidate = File(raw)
+        val baseCanonical = runCatching { baseFilesDir.canonicalFile }.getOrNull() ?: return null
+        val basePrefix = baseCanonical.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
         if (candidate.isAbsolute) {
-            if (baseFilesDir == null) return candidate
-            val baseCanonical = runCatching { baseFilesDir.canonicalFile }.getOrNull() ?: return null
             val targetCanonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
-            val basePrefix = baseCanonical.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
             return if (targetCanonical.path.startsWith(basePrefix)) targetCanonical else null
         }
-        if (baseFilesDir == null) return null
         val normalized = raw.replace('\\', '/')
         if (normalized.startsWith("/") || normalized.split('/').any { it == ".." || it.isEmpty() }) {
             return null
         }
-        val baseCanonical = runCatching { baseFilesDir.canonicalFile }.getOrNull() ?: return null
         val targetCanonical = runCatching { File(baseCanonical, normalized).canonicalFile }.getOrNull() ?: return null
-        val basePrefix = baseCanonical.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
         return if (targetCanonical.path.startsWith(basePrefix)) targetCanonical else null
     }
 
     /**
-     * Deletes unreferenced files in [INSTITUTE_ASSETS_DIR] only after verifying they are not
-     * referenced by any active/archived institute or historical certificate snapshot.
+     * Resolves a doctor photo/signature asset path strictly within [baseFilesDir]/[DOCTOR_ASSETS_DIR].
+     * Supports both new relative paths ("doctor_assets/...") and legacy in-sandbox absolute paths
+     * inside [DOCTOR_ASSETS_DIR]; rejects traversal, symlinks escaping doctor_assets, and external paths.
+     */
+    fun resolveDoctorAssetFile(baseFilesDir: File?, storedPath: String?): File? {
+        val raw = storedPath?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (raw.indexOf('\u0000') >= 0 || baseFilesDir == null) return null
+        val doctorDirCanonical = runCatching {
+            File(baseFilesDir, DOCTOR_ASSETS_DIR).canonicalFile
+        }.getOrNull() ?: return null
+        val doctorPrefix = doctorDirCanonical.path.let {
+            if (it.endsWith(File.separator)) it else it + File.separator
+        }
+        val candidate = File(raw)
+        val targetCanonical = if (candidate.isAbsolute) {
+            runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+        } else {
+            val normalized = raw.replace('\\', '/')
+            if (normalized.startsWith("/") || normalized.split('/').any { it == ".." || it.isEmpty() }) {
+                return null
+            }
+            val subPath = if (normalized.startsWith("$DOCTOR_ASSETS_DIR/")) {
+                normalized.removePrefix("$DOCTOR_ASSETS_DIR/")
+            } else {
+                return null
+            }
+            runCatching { File(doctorDirCanonical, subPath).canonicalFile }.getOrNull() ?: return null
+        }
+        return if (targetCanonical.path.startsWith(doctorPrefix)) targetCanonical else null
+    }
+
+    /**
+     * Normalizes a valid relative or legacy in-sandbox absolute doctor asset path into
+     * the portable relative form ("doctor_assets/<file>"). Returns null if external or unsafe.
+     */
+    fun normalizeDoctorAssetPath(baseFilesDir: File?, storedPath: String?): String? {
+        val raw = storedPath?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (baseFilesDir == null) {
+            val normalized = raw.replace('\\', '/')
+            val validRel = !File(raw).isAbsolute &&
+                !normalized.startsWith("/") &&
+                normalized.startsWith("$DOCTOR_ASSETS_DIR/") &&
+                normalized.split('/').none { it == ".." || it.isEmpty() } &&
+                raw.indexOf('\u0000') < 0
+            return if (validRel) normalized else null
+        }
+        val resolved = resolveDoctorAssetFile(baseFilesDir, raw) ?: return null
+        val doctorDirCanonical = runCatching {
+            File(baseFilesDir, DOCTOR_ASSETS_DIR).canonicalFile
+        }.getOrNull() ?: return null
+        val rel = resolved.relativeToOrNull(doctorDirCanonical)?.path?.replace('\\', '/') ?: return null
+        if (rel.isEmpty() || rel.split('/').any { it == ".." || it.isEmpty() }) return null
+        return "$DOCTOR_ASSETS_DIR/$rel"
+    }
+
+    /**
+     * Deletes unreferenced files in [INSTITUTE_ASSETS_DIR] and [DOCTOR_ASSETS_DIR] only after
+     * verifying they are not referenced by any active/archived institute, doctor, draft, or
+     * historical certificate snapshot. Never touches certificate PDFs or certificate snapshot assets.
      */
     fun deleteOrphanAssetsIfUnreferenced(
         baseFilesDir: File,
         referencedPaths: Set<String>,
     ): Int {
-        val assetsDir = File(baseFilesDir, INSTITUTE_ASSETS_DIR)
-        if (!assetsDir.exists() || !assetsDir.isDirectory) return 0
         val resolvedReferenced = referencedPaths
-            .mapNotNull { resolveAssetFile(baseFilesDir, it)?.canonicalPath }
+            .flatMap { path ->
+                listOfNotNull(
+                    resolveAssetFile(baseFilesDir, path)?.canonicalPath,
+                    resolveDoctorAssetFile(baseFilesDir, path)?.canonicalPath,
+                )
+            }
             .toSet()
         var deleted = 0
-        assetsDir.listFiles()?.forEach { file ->
-            if (file.isFile && file.canonicalPath !in resolvedReferenced) {
-                if (file.delete()) deleted++
+        listOf(INSTITUTE_ASSETS_DIR, DOCTOR_ASSETS_DIR).forEach { dirName ->
+            val assetsDir = File(baseFilesDir, dirName)
+            if (assetsDir.exists() && assetsDir.isDirectory) {
+                assetsDir.listFiles()?.forEach { file ->
+                    if (file.isFile && !file.name.endsWith(".tmp") && file.canonicalPath !in resolvedReferenced) {
+                        if (file.delete()) deleted++
+                    }
+                }
             }
         }
         return deleted
@@ -229,8 +291,15 @@ object InstituteMediaAssetManager {
         }.getOrDefault(0)
     }
 
+    fun decodeDoctorThumbnail(context: Context, path: String?, maxDim: Int = 240): Bitmap? {
+        val resolved = resolveDoctorAssetFile(context.filesDir, path) ?: return null
+        return decodeThumbnail(resolved.absolutePath, maxDim)
+    }
+
     fun decodeThumbnail(context: Context, path: String?, maxDim: Int = 240): Bitmap? {
-        val resolved = resolveAssetFile(context.filesDir, path) ?: return null
+        val resolved = resolveDoctorAssetFile(context.filesDir, path)
+            ?: resolveAssetFile(context.filesDir, path)
+            ?: return null
         return decodeThumbnail(resolved.absolutePath, maxDim)
     }
 
@@ -300,15 +369,28 @@ object InstituteMediaAssetManager {
 
         val ext = if (isPng) "png" else "jpg"
         val dir = File(context.filesDir, DOCTOR_ASSETS_DIR).apply { mkdirs() }
-        val target = File(dir, "${kind.filePrefix}_${UUID.randomUUID()}.$ext")
-        target.outputStream().use { out ->
-            val format = if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-            val quality = if (isPng) 100 else 90
-            val ok = scaled.compress(format, quality, out)
-            if (!ok) throw IllegalStateException("Failed to save validated image.")
+        val fileName = "${kind.filePrefix}_${UUID.randomUUID()}.$ext"
+        val staged = File(dir, "$fileName.tmp")
+        val target = File(dir, fileName)
+        try {
+            staged.outputStream().use { out ->
+                val format = if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                val quality = if (isPng) 100 else 90
+                val ok = scaled.compress(format, quality, out)
+                if (!ok) throw IllegalStateException("Failed to save validated image.")
+            }
+            if (!staged.renameTo(target)) {
+                staged.copyTo(target, overwrite = true)
+                staged.delete()
+            }
+        } catch (t: Throwable) {
+            if (staged.exists()) staged.delete()
+            if (target.exists()) target.delete()
+            throw t
+        } finally {
+            scaled.recycle()
         }
-        scaled.recycle()
-        target.absolutePath
+        "$DOCTOR_ASSETS_DIR/$fileName"
     }
 
     private fun readBounded(input: InputStream): ByteArray {

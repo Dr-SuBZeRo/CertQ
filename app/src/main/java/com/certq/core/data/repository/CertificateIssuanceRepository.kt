@@ -18,6 +18,7 @@ import com.certq.core.domain.model.CertificateNumberAllocator
 import com.certq.core.domain.model.CertificatePayloadCodec
 import com.certq.core.domain.model.CertificateType
 import com.certq.core.domain.model.CertificateWordingRenderer
+import com.certq.core.domain.model.CertificateWordingValidation
 import com.certq.core.domain.model.DepartmentSnapshot
 import com.certq.core.domain.model.DoctorSnapshot
 import com.certq.core.domain.model.ExtensionChainVerificationResult
@@ -313,8 +314,15 @@ class CertificateIssuanceRepository @Inject constructor(
                 doctor = doctorSnap,
                 cumulativeLeaveDays = cumulativeDays,
             )
-            val renderedWording = customWording?.trim()?.takeIf { it.isNotEmpty() }
-                ?: wordingResult.fullWording
+            val customTrimmed = customWording?.trim()?.takeIf { it.isNotEmpty() }
+            val renderedWording = customTrimmed ?: wordingResult.fullWording
+            val wordingValidation = CertificateWordingValidation.validateForIssuance(
+                text = renderedWording,
+                requireStandardOpening = customTrimmed == null,
+            )
+            require(wordingValidation.isValid) {
+                wordingValidation.violations.firstOrNull() ?: "Certificate wording is invalid."
+            }
 
             val issueYear = Instant.ofEpochMilli(nowMillis)
                 .atZone(ZoneId.systemDefault())
@@ -605,7 +613,8 @@ class CertificateIssuanceRepository @Inject constructor(
         // For VOIDED or REPLACED, generate a watermarked export copy without modifying original PDF bytes.
         val detail = toIssuedDetail(entity)
             ?: throw IllegalStateException("Snapshot data missing for watermarked export.")
-        val payload = CertificatePayloadCodec.deserialize(detail.certificateType, entity.payloadJson).getOrNull()
+        val payload = CertificatePayloadCodec.deserialize(detail.certificateType, entity.payloadJson)
+            .getOrElse { throw IllegalStateException("Certificate payload is corrupted and cannot be exported.") }
         val watermark = if (status == CertificateLifecycleStatus.VOIDED) "VOIDED" else "REPLACED"
         val exportFile = File(context.cacheDir, "shared_pdfs/cert_${certificateId}_${status.name}.pdf")
         pdfGenerator.generateToFile(

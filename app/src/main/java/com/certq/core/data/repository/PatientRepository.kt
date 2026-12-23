@@ -176,15 +176,17 @@ class PatientRepository @Inject constructor(
         val cleanCountry = country?.trim()?.ifEmpty { null }
         val hasStructured = listOf(cleanStreet1, cleanStreet2, cleanCity, cleanState, cleanPin, cleanCountry)
             .any { it != null }
+        val existingStructured = existing?.let { PatientAddressCodec.fromEntity(it) }
         val hasLegacyOnlyAddress = existing != null &&
             !existing.address.isNullOrBlank() &&
-            PatientAddressCodec.fromEntity(existing).isEmpty
+            (existingStructured == null || existingStructured.isEmpty)
         val isValidStructuredReplacement = cleanStreet1 != null
 
-        val shouldPersistStructured = hasStructured && (!hasLegacyOnlyAddress || isValidStructuredReplacement)
+        val shouldPreserveLegacyOnly = hasLegacyOnlyAddress && (!hasStructured || !isValidStructuredReplacement)
+        val shouldPersistStructured = hasStructured && !shouldPreserveLegacyOnly
 
-        val resolvedCanonicalAddress = if (shouldPersistStructured) {
-            PatientAddressCodec.formatCanonical(
+        val resolvedCanonicalAddress = when {
+            shouldPersistStructured -> PatientAddressCodec.formatCanonical(
                 street1 = cleanStreet1.orEmpty(),
                 street2 = cleanStreet2.orEmpty(),
                 city = cleanCity.orEmpty(),
@@ -192,8 +194,8 @@ class PatientRepository @Inject constructor(
                 pinCode = cleanPin.orEmpty(),
                 country = cleanCountry.orEmpty(),
             ).ifEmpty { null }
-        } else {
-            address?.trim()?.ifEmpty { null } ?: existing?.address
+            shouldPreserveLegacyOnly -> existing?.address
+            else -> address?.trim()?.ifEmpty { null }
         }
 
         val entity = PatientEntity(
@@ -210,12 +212,12 @@ class PatientRepository @Inject constructor(
             relativeName = cleanRelativeName,
             relationshipType = cleanRelationshipType,
             customRelationship = cleanCustomRelationship,
-            street1 = if (shouldPersistStructured) cleanStreet1 else existing?.street1,
-            street2 = if (shouldPersistStructured) cleanStreet2 else existing?.street2,
-            city = if (shouldPersistStructured) cleanCity else existing?.city,
-            state = if (shouldPersistStructured) cleanState else existing?.state,
-            pinCode = if (shouldPersistStructured) cleanPin else existing?.pinCode,
-            country = if (shouldPersistStructured) cleanCountry else existing?.country,
+            street1 = if (shouldPersistStructured) cleanStreet1 else null,
+            street2 = if (shouldPersistStructured) cleanStreet2 else null,
+            city = if (shouldPersistStructured) cleanCity else null,
+            state = if (shouldPersistStructured) cleanState else null,
+            pinCode = if (shouldPersistStructured) cleanPin else null,
+            country = if (shouldPersistStructured) cleanCountry else null,
             isArchived = existing?.isArchived ?: false,
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,

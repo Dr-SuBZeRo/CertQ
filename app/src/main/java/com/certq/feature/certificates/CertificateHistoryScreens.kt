@@ -185,6 +185,7 @@ fun CertificateHistoryScreen(
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH) }
     val listState = rememberLazyListState()
     var selectedFilter by rememberSaveable { mutableStateOf(CertificateLandingFilter.ALL) }
+    var pendingShareItem by remember { mutableStateOf<IssuedCertificateSummary?>(null) }
     var lastTapMillis by remember { mutableLongStateOf(0L) }
 
     val safeNavigate: (() -> Unit) -> Unit = { action ->
@@ -439,13 +440,7 @@ fun CertificateHistoryScreen(
                                 reducedMotion = reducedMotion,
                                 onClick = { safeNavigate { onOpenDetail(record.item.id) } },
                                 onSharePdf = {
-                                    viewModel.preparePdf(record.item.id) { file, d ->
-                                        CertificatePrintAndShareHelper.sharePdf(
-                                            context = context,
-                                            certificateNumber = d.entity.certificateNumber ?: "",
-                                            pdfFile = file,
-                                        ).onFailure { viewModel.emitMessage(it.message ?: "No share app found.") }
-                                    }
+                                    pendingShareItem = record.item
                                 },
                                 onPrintPdf = {
                                     viewModel.preparePdf(record.item.id) { file, d ->
@@ -479,6 +474,26 @@ fun CertificateHistoryScreen(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = contentPadding.calculateBottomPadding() + CertQSpacing.medium),
         )
+
+        pendingShareItem?.let { target ->
+            com.certq.core.designsystem.component.BentoConfirmationDialog(
+                title = "Share Certificate ${target.certificateNumber}?",
+                message = "Certificate Type: ${target.certificateType.displayName}\n\nThis opens the Android share sheet for the PDF file. Cancelling leaves the certificate unchanged.",
+                confirmText = "Share PDF",
+                onConfirm = {
+                    val certId = target.id
+                    pendingShareItem = null
+                    viewModel.preparePdf(certId) { file, d ->
+                        CertificatePrintAndShareHelper.sharePdf(
+                            context = context,
+                            certificateNumber = d.entity.certificateNumber ?: "",
+                            pdfFile = file,
+                        ).onFailure { viewModel.emitMessage(it.message ?: "No share app found.") }
+                    }
+                },
+                onDismiss = { pendingShareItem = null },
+            )
+        }
     }
 }
 
@@ -678,6 +693,7 @@ private fun CertificateSegmentedFilterBar(
                 }
             }
         }
+
     }
 }
 
@@ -873,6 +889,7 @@ private fun IssuedCertificateBentoCard(
                 }
             }
         }
+
     }
 }
 
@@ -1003,6 +1020,7 @@ private fun DraftCertificateLandingCard(
                 )
             }
         }
+
     }
 }
 
@@ -1033,6 +1051,7 @@ fun CertificateDetailScreen(
     var showVoidDialog by remember { mutableStateOf(false) }
     var voidReason by remember { mutableStateOf("") }
     var showReplaceDialog by remember { mutableStateOf(false) }
+    var showShareConfirmDialog by remember { mutableStateOf(false) }
     var replaceReason by remember { mutableStateOf("") }
     var isSavingLocalPdf by remember { mutableStateOf(false) }
 
@@ -1407,15 +1426,7 @@ fun CertificateDetailScreen(
                         CertQSecondaryButton(
                             text = "Share PDF",
                             leadingIcon = Icons.Rounded.Share,
-                            onClick = {
-                                viewModel.preparePdf(certificateId) { file, d ->
-                                    CertificatePrintAndShareHelper.sharePdf(
-                                        context = context,
-                                        certificateNumber = d.entity.certificateNumber ?: "",
-                                        pdfFile = file,
-                                    ).onFailure { viewModel.emitMessage(it.message ?: "No share app found.") }
-                                }
-                            },
+                            onClick = { showShareConfirmDialog = true },
                             modifier = Modifier.weight(1f),
                         )
                         CertQSecondaryButton(
@@ -1431,6 +1442,25 @@ fun CertificateDetailScreen(
                                 }
                             },
                             modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    if (showShareConfirmDialog) {
+                        com.certq.core.designsystem.component.BentoConfirmationDialog(
+                            title = "Share Certificate ${data.entity.certificateNumber.orEmpty()}?",
+                            message = "Certificate Type: ${data.certificateType.displayName}\n\nThis opens the Android share sheet for the PDF file. Cancelling leaves the certificate unchanged.",
+                            confirmText = "Share PDF",
+                            onConfirm = {
+                                showShareConfirmDialog = false
+                                viewModel.preparePdf(certificateId) { file, d ->
+                                    CertificatePrintAndShareHelper.sharePdf(
+                                        context = context,
+                                        certificateNumber = d.entity.certificateNumber ?: "",
+                                        pdfFile = file,
+                                    ).onFailure { viewModel.emitMessage(it.message ?: "No share app found.") }
+                                }
+                            },
+                            onDismiss = { showShareConfirmDialog = false },
                         )
                     }
 
@@ -1466,6 +1496,7 @@ fun CertificateDetailScreen(
                 }
             }
         }
+
     }
 }
 

@@ -173,12 +173,22 @@ class DoctorRepository @Inject constructor(
         val now = System.currentTimeMillis()
         // Retain registrationNumber exactly as entered (trim surrounding whitespace only)
         val preservedRegNo = registrationNumber.trim()
-        val resolvedSignatureAssetPath = when (signatureAssetUpdate) {
+        val rawSignaturePath = when (signatureAssetUpdate) {
             SignatureAssetUpdate.PreserveExisting ->
                 signatureAssetPath?.trim()?.ifEmpty { null } ?: existing?.signatureAssetPath
             is SignatureAssetUpdate.Replace ->
                 signatureAssetUpdate.path.trim().ifEmpty { null }
             SignatureAssetUpdate.Remove -> null
+        }
+        val normalizedPhotoPath = photoPath?.trim()?.ifEmpty { null }?.let { candidate ->
+            InstituteMediaAssetManager.normalizeDoctorAssetPath(context?.filesDir, candidate)
+                ?: existing?.photoPath?.takeIf { it == candidate }
+                ?: throw IllegalArgumentException("Doctor photograph path is outside the app-private doctor_assets directory.")
+        }
+        val normalizedSignaturePath = rawSignaturePath?.let { candidate ->
+            InstituteMediaAssetManager.normalizeDoctorAssetPath(context?.filesDir, candidate)
+                ?: existing?.signatureAssetPath?.takeIf { it == candidate }
+                ?: throw IllegalArgumentException("Doctor signature path is outside the app-private doctor_assets directory.")
         }
         val entity = DoctorEntity(
             id = existing?.id ?: 0L,
@@ -192,15 +202,40 @@ class DoctorRepository @Inject constructor(
             hprId = hprId?.trim()?.ifEmpty { null },
             contactNumber = contactNumber?.trim()?.ifEmpty { null },
             email = email?.trim()?.ifEmpty { null },
-            photoPath = photoPath?.trim()?.ifEmpty { null },
+            photoPath = normalizedPhotoPath,
             signatureMode = signatureMode.name,
-            signatureAssetPath = resolvedSignatureAssetPath,
+            signatureAssetPath = normalizedSignaturePath,
             isActive = existing?.isActive ?: true,
             isArchived = existing?.isArchived ?: false,
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,
         )
-        val upsertResult = doctorDao.upsert(entity)
+        val upsertResult = try {
+            doctorDao.upsert(entity)
+        } catch (t: Throwable) {
+            // DB update failed: retain old DB/assets and clean up only newly imported unreferenced files.
+            val newCandidates = listOfNotNull(
+                normalizedPhotoPath?.takeIf { it != existing?.photoPath },
+                normalizedSignaturePath?.takeIf { it != existing?.signatureAssetPath },
+            )
+            if (newCandidates.isNotEmpty() && context?.filesDir != null) {
+                val referenced = InstituteMediaAssetManager.collectReferencedAssetPaths(
+                    institutes = instituteDao.getAllInstitutes(),
+                    doctors = doctorDao.getAllDoctors(),
+                    certificates = certificateDao.getAllCertificates(),
+                )
+                val resolvedRefs = referenced
+                    .mapNotNull { InstituteMediaAssetManager.resolveDoctorAssetFile(context.filesDir, it)?.canonicalPath }
+                    .toSet()
+                newCandidates.forEach { rel ->
+                    val file = InstituteMediaAssetManager.resolveDoctorAssetFile(context.filesDir, rel)
+                    if (file != null && file.exists() && file.canonicalPath !in resolvedRefs) {
+                        file.delete()
+                    }
+                }
+            }
+            throw t
+        }
         val savedId = existing?.id ?: upsertResult
 
         if (setAsActiveIfNone && prefsDataStore.state.first().activeDoctorId == null) {

@@ -15,11 +15,14 @@ import com.certq.core.domain.model.OnboardingStep
 object SecureScreenPolicy {
     fun shouldEnableFlagSecure(route: String?): Boolean {
         if (route.isNullOrBlank()) return false
-        return route == OnboardingStep.SIGNATURE_CONFIG.route ||
+        return route == OnboardingStep.DOCTOR_PROFILE.route ||
+            route == OnboardingStep.SIGNATURE_CONFIG.route ||
+            route == CertQRoutes.DOCTORS ||
+            route.startsWith("doctors/") ||
             route == CertQRoutes.PATIENTS ||
+            route.startsWith("patients/") ||
             route == CertQRoutes.NEW_CERTIFICATE ||
             route == CertQRoutes.HISTORY ||
-            route.startsWith("patients/") ||
             route.startsWith("certificates/")
     }
 

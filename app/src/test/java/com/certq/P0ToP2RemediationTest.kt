@@ -53,6 +53,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +61,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
+import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
 class P0ToP2RemediationTest {
@@ -642,5 +644,50 @@ class P0ToP2RemediationTest {
         )
         val exportResult = issuanceRepo.preparePdfForDisplayOrExport(corruptCertId)
         assertTrue(exportResult.isFailure)
+    }
+
+    // --- Doctor asset symlink containment & orphan cleanup ---
+
+    @Test
+    fun doctorAssets_rejectSymlinkedDirectoryAndSymlinkedFileEscapingSandbox() {
+        val tempRoot = Files.createTempDirectory("certq_symlink_test_").toFile()
+        try {
+            val filesDir = File(tempRoot, "files").apply { mkdirs() }
+            val outsideDir = File(tempRoot, "outside").apply { mkdirs() }
+            val outsideSecret = File(outsideDir, "secret.png").apply { writeText("secret") }
+
+            // 1. Symlinked doctor_assets directory pointing outside filesDir
+            val symlinkDoctorDir = File(filesDir, InstituteMediaAssetManager.DOCTOR_ASSETS_DIR)
+            val dirLinkCreated = runCatching {
+                Files.createSymbolicLink(symlinkDoctorDir.toPath(), outsideDir.toPath())
+                true
+            }.getOrDefault(false)
+            assumeTrue("OS/user cannot create symbolic links in this environment", dirLinkCreated)
+
+            assertNull(InstituteMediaAssetManager.resolveDoctorAssetFile(filesDir, "doctor_assets/secret.png"))
+            assertNull(InstituteMediaAssetManager.resolveDoctorAssetFile(filesDir, outsideSecret.absolutePath))
+            assertNull(InstituteMediaAssetManager.normalizeDoctorAssetPath(filesDir, "doctor_assets/secret.png"))
+            assertEquals(0, InstituteMediaAssetManager.deleteOrphanAssetsIfUnreferenced(filesDir, emptySet()))
+            assertTrue("Outside file must not be deleted via symlinked directory", outsideSecret.exists())
+
+            // 2. Real doctor_assets directory with an individual asset symlink pointing outside
+            Files.deleteIfExists(symlinkDoctorDir.toPath())
+            val realDoctorDir = File(filesDir, InstituteMediaAssetManager.DOCTOR_ASSETS_DIR).apply { mkdirs() }
+            val regularOrphan = File(realDoctorDir, "orphan_photo.png").apply { writeText("orphan") }
+            val symlinkAsset = File(realDoctorDir, "evil_link.png")
+            Files.createSymbolicLink(symlinkAsset.toPath(), outsideSecret.toPath())
+
+            assertNull(InstituteMediaAssetManager.resolveDoctorAssetFile(filesDir, "doctor_assets/evil_link.png"))
+            assertNull(InstituteMediaAssetManager.normalizeDoctorAssetPath(filesDir, symlinkAsset.absolutePath))
+            assertNotNull(InstituteMediaAssetManager.resolveDoctorAssetFile(filesDir, "doctor_assets/orphan_photo.png"))
+
+            // Cleanup deletes only the genuine unreferenced regular file, never the symlink target
+            val deleted = InstituteMediaAssetManager.deleteOrphanAssetsIfUnreferenced(filesDir, emptySet())
+            assertEquals(1, deleted)
+            assertFalse(regularOrphan.exists())
+            assertTrue(outsideSecret.exists())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
     }
 }

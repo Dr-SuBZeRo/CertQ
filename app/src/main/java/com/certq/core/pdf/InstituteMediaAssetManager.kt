@@ -13,6 +13,7 @@ import com.certq.core.domain.model.IssuanceConfigSnapshot
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
 import java.util.UUID
 
 enum class InstituteAssetKind(
@@ -152,23 +153,35 @@ object InstituteMediaAssetManager {
         return if (targetCanonical.path.startsWith(basePrefix)) targetCanonical else null
     }
 
+    private fun resolveValidatedSubdir(baseFilesDir: File, subdirName: String): File? {
+        val baseCanonical = runCatching { baseFilesDir.canonicalFile }.getOrNull() ?: return null
+        val basePrefix = baseCanonical.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+        val rawSubdir = File(baseCanonical, subdirName)
+        if (runCatching { Files.isSymbolicLink(rawSubdir.toPath()) }.getOrDefault(true)) {
+            return null
+        }
+        val subdirCanonical = runCatching { rawSubdir.canonicalFile }.getOrNull() ?: return null
+        if (subdirCanonical == baseCanonical || !subdirCanonical.path.startsWith(basePrefix)) {
+            return null
+        }
+        return subdirCanonical
+    }
+
     /**
      * Resolves a doctor photo/signature asset path strictly within [baseFilesDir]/[DOCTOR_ASSETS_DIR].
-     * Supports both new relative paths ("doctor_assets/...") and legacy in-sandbox absolute paths
-     * inside [DOCTOR_ASSETS_DIR]; rejects traversal, symlinks escaping doctor_assets, and external paths.
+     * Independently verifies that [DOCTOR_ASSETS_DIR] is a genuine non-symlink child of canonical
+     * [baseFilesDir], then verifies the target file is strictly inside that validated directory.
      */
     fun resolveDoctorAssetFile(baseFilesDir: File?, storedPath: String?): File? {
         val raw = storedPath?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (raw.indexOf('\u0000') >= 0 || baseFilesDir == null) return null
-        val doctorDirCanonical = runCatching {
-            File(baseFilesDir, DOCTOR_ASSETS_DIR).canonicalFile
-        }.getOrNull() ?: return null
+        val doctorDirCanonical = resolveValidatedSubdir(baseFilesDir, DOCTOR_ASSETS_DIR) ?: return null
         val doctorPrefix = doctorDirCanonical.path.let {
             if (it.endsWith(File.separator)) it else it + File.separator
         }
         val candidate = File(raw)
-        val targetCanonical = if (candidate.isAbsolute) {
-            runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+        val rawTarget = if (candidate.isAbsolute) {
+            candidate
         } else {
             val normalized = raw.replace('\\', '/')
             if (normalized.startsWith("/") || normalized.split('/').any { it == ".." || it.isEmpty() }) {
@@ -179,8 +192,12 @@ object InstituteMediaAssetManager {
             } else {
                 return null
             }
-            runCatching { File(doctorDirCanonical, subPath).canonicalFile }.getOrNull() ?: return null
+            File(doctorDirCanonical, subPath)
         }
+        if (runCatching { Files.isSymbolicLink(rawTarget.toPath()) }.getOrDefault(true)) {
+            return null
+        }
+        val targetCanonical = runCatching { rawTarget.canonicalFile }.getOrNull() ?: return null
         return if (targetCanonical.path.startsWith(doctorPrefix)) targetCanonical else null
     }
 
@@ -199,19 +216,17 @@ object InstituteMediaAssetManager {
                 raw.indexOf('\u0000') < 0
             return if (validRel) normalized else null
         }
+        val doctorDirCanonical = resolveValidatedSubdir(baseFilesDir, DOCTOR_ASSETS_DIR) ?: return null
         val resolved = resolveDoctorAssetFile(baseFilesDir, raw) ?: return null
-        val doctorDirCanonical = runCatching {
-            File(baseFilesDir, DOCTOR_ASSETS_DIR).canonicalFile
-        }.getOrNull() ?: return null
         val rel = resolved.relativeToOrNull(doctorDirCanonical)?.path?.replace('\\', '/') ?: return null
         if (rel.isEmpty() || rel.split('/').any { it == ".." || it.isEmpty() }) return null
         return "$DOCTOR_ASSETS_DIR/$rel"
     }
 
     /**
-     * Deletes unreferenced files in [INSTITUTE_ASSETS_DIR] and [DOCTOR_ASSETS_DIR] only after
-     * verifying they are not referenced by any active/archived institute, doctor, draft, or
-     * historical certificate snapshot. Never touches certificate PDFs or certificate snapshot assets.
+     * Deletes unreferenced regular files in [INSTITUTE_ASSETS_DIR] and [DOCTOR_ASSETS_DIR] only
+     * after verifying each directory is a genuine non-symlink child of [baseFilesDir] and each
+     * candidate is not a symlink or referenced by any institute, doctor, draft, or certificate snapshot.
      */
     fun deleteOrphanAssetsIfUnreferenced(
         baseFilesDir: File,
@@ -227,10 +242,19 @@ object InstituteMediaAssetManager {
             .toSet()
         var deleted = 0
         listOf(INSTITUTE_ASSETS_DIR, DOCTOR_ASSETS_DIR).forEach { dirName ->
-            val assetsDir = File(baseFilesDir, dirName)
-            if (assetsDir.exists() && assetsDir.isDirectory) {
-                assetsDir.listFiles()?.forEach { file ->
-                    if (file.isFile && !file.name.endsWith(".tmp") && file.canonicalPath !in resolvedReferenced) {
+            val validatedDir = resolveValidatedSubdir(baseFilesDir, dirName) ?: return@forEach
+            val dirPrefix = validatedDir.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
+            if (validatedDir.exists() && validatedDir.isDirectory) {
+                validatedDir.listFiles()?.forEach { file ->
+                    val isSymlink = runCatching { Files.isSymbolicLink(file.toPath()) }.getOrDefault(true)
+                    val canonical = runCatching { file.canonicalFile }.getOrNull()
+                    if (!isSymlink &&
+                        file.isFile &&
+                        !file.name.endsWith(".tmp") &&
+                        canonical != null &&
+                        canonical.path.startsWith(dirPrefix) &&
+                        canonical.path !in resolvedReferenced
+                    ) {
                         if (file.delete()) deleted++
                     }
                 }

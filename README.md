@@ -25,7 +25,7 @@
 ---
 
 > [!IMPORTANT]
-> **Development status — 17 December 2026:** CertQ is an actively developed, pre-release Android application. The repository contains the Android source code and implementation through Milestone 3C. No production release or public installation package has been published. Certificate wording remains a proposal requiring review by practising doctors, and the generated PDF layouts still require developer/clinical acceptance on physical devices. Do not use this development build to issue real medical certificates.
+> **Development status — 23 December 2026:** CertQ is an actively developed Android application. The current `main` branch includes the nine certificate workflows, patient and organization management, certificate issuance/PDF foundation, the redesigned Certificate Experience, and the unified Clinical Bento interface. A **development/debug pre-release** (`v0.1.0-dev`) is published for evaluation; it is not a production release. Certificate wording still requires practising-doctor review, and all certificate PDFs and print outputs require physical-device acceptance. Do not use this debug build with real patient data or to issue real medical certificates.
 
 ## At a glance
 
@@ -40,7 +40,7 @@
 | **Architecture** | MVVM · layered / Clean Architecture |
 | **Local database** | Room · SQLite |
 | **Current development version** | 0.1.0-dev · versionCode 1 (development only) |
-| **Database schema** | Room schema version 6 |
+| **Database schema** | Room schema version 8 |
 | **License** | Apache License 2.0 |
 | **Developer** | SuBZeRo |
 
@@ -109,7 +109,7 @@ The following capabilities are present in the current source tree. These are imp
 
 ## Current development boundary
 
-The current implementation does **not** constitute a completed v1.0 release. The following product areas remain future work or require further verification:
+The current implementation does **not** constitute a completed v1.0 release. The `v0.1.0-dev` GitHub pre-release is a debug build for development evaluation only, not a production installation. The following product areas remain future work or require further verification:
 
 - Practitioner-reviewed and approved final wording for all nine certificate types.
 - Physical-device acceptance of every certificate PDF layout and print result.
@@ -219,9 +219,9 @@ Security reports should follow the instructions in [SECURITY.md](SECURITY.md).
 
 ## Project status and releases
 
-**Current status:** Active development · pre-release · Milestone 3C committed to main.
+**Current status:** Active development · pre-release · current `main` includes the Certificate Experience and Global Clinical Bento UI updates.
 
-There are currently no published GitHub Releases or production installation packages. When a release is approved, its version, signed artifacts, checksums and release notes will be published through the official [GitHub Releases page](https://github.com/Dr-SuBZeRo/CertQ/releases) and linked from the [CertQ website](https://dr-subzero.github.io/certq/).
+The development/debug pre-release **v0.1.0-dev** is available for evaluation: [GitHub release and APK](https://github.com/Dr-SuBZeRo/CertQ/releases/tag/v0.1.0-dev). The release includes a SHA-256 checksum asset. This is not a production-signed release and must not be used with real patient data. Production signing, clinical wording approval, physical-device PDF acceptance, encrypted portable backup, QR verification and optional app-lock enforcement remain incomplete or subject to further verification.
 
 ## Contributing
 

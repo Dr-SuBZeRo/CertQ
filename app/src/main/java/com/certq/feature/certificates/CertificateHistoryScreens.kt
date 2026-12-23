@@ -698,60 +698,6 @@ private fun CertificateSegmentedFilterBar(
 }
 
 @Composable
-private fun QuickWorkflowTile(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    reducedMotion: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val ext = CertQTheme.colors
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(
-            width = 0.8.dp,
-            color = if (pressed) ext.interactiveAccent.copy(alpha = 0.50f) else ext.subtleBorder,
-        ),
-        modifier = modifier
-            .defaultMinSize(minHeight = 84.dp)
-            .certificateBentoPressScale(pressed, reducedMotion),
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = ext.interactiveAccent,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = ext.mutedText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
 private fun IssuedCertificateBentoCard(
     item: IssuedCertificateSummary,
     dateText: String,

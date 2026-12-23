@@ -165,7 +165,4 @@ object IndianMedicalCouncilDirectory {
                 entry.category.label.contains(clean, ignoreCase = true)
         }
     }
-
-    fun groupedByStateOrUt(query: String = ""): Map<String, List<MedicalCouncilEntry>> =
-        search(query).groupBy { it.stateOrUt }
 }

@@ -35,11 +35,11 @@
 
 | Library | Purpose | Version | License | Official Source | Maintenance | Compatibility | Decision | Risk |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`fwcd.kotlin`** | Kotlin language support | `0.2.36` | MIT | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
-| **`vscjava.vscode-gradle`** | Gradle IDE support | `3.18.0` | MIT | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
-| **`redhat.java`** | JVM language support | `1.59.0` | EPL-2.0 | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
-| **`redhat.vscode-yaml` / `redhat.vscode-xml`** | YAML & Android XML support | `2.0.0` / `0.31.0` | EPL-2.0 | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
-| **`davidanson.vscode-markdownlint` / `bierner.markdown-mermaid`** | Markdown lint & Mermaid preview | `0.63.1` / `1.32.1` | MIT | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
-| **`github.vscode-github-actions`** | GitHub Actions authoring | `0.32.3` | MIT | VS Marketplace | Active | Antigravity IDE | Installed (Global) | Low |
-| **`google-developer-knowledge`** | Official Google docs MCP | Plugin-managed | Google Terms | https://developers.google.com/knowledge/mcp | Active (Google) | Antigravity IDE | Installed (Global) | Queries docs only; no project PII |
+| **`fwcd.kotlin`** | Kotlin language support | `0.2.36` | MIT | VS Marketplace | Active | IDE (Dev) | Installed (Global) | Low |
+| **`vscjava.vscode-gradle`** | Gradle IDE support | `3.18.0` | MIT | VS Marketplace | Active | IDE (Dev) | Installed (Global) | Low |
+| **`redhat.java`** | JVM language support | `1.59.0` | EPL-2.0 | VS Marketplace | Active | IDE (Dev) | Installed (Global) | Low |
+| **`redhat.vscode-yaml` / `redhat.vscode-xml`** | YAML & Android XML support | `2.0.0` / `0.31.0` | EPL-2.0 | VS Marketplace | Active | IDE (Dev) | Installed (Global) | Low |
+| **`davidanson.vscode-markdownlint` / `bierner.markdown-mermaid`** | Markdown lint & Mermaid preview | `0.63.1` / `1.32.1` | MIT | VS Marketplace | Active | IDE (Dev) | Installed (Global) | Low |
+| **`github.vscode-github-actions`** | GitHub Actions authoring | `0.32.3` | MIT | VS Marketplace | Active | IDE (Dev) | Installed (Global) | Low |
+| **`google-developer-knowledge`** | Official Google docs MCP | Plugin-managed | Google Terms | https://developers.google.com/knowledge/mcp | Active (Google) | IDE (Dev) | Installed (Global) | Queries docs only; no project PII |
 | **11 Project-Local Agent Skills** | Compose/Arch/Room/M3/Motion/UI guardrails | Verified | Apache-2.0 / MIT | See [SKILLS_AND_EXTENSIONS.md](SKILLS_AND_EXTENSIONS.md) | Active | `.agents/skills/` | **Installed (Project-Local)** | Inspected & safety-scanned |

@@ -219,10 +219,10 @@ class DoctorRepository @Inject constructor(
                 normalizedSignaturePath?.takeIf { it != existing?.signatureAssetPath },
             )
             if (newCandidates.isNotEmpty() && context?.filesDir != null) {
-                val referenced = InstituteMediaAssetManager.collectReferencedAssetPaths(
+                val referenced = InstituteMediaAssetManager.collectReferencedAssetPathsFromTuples(
                     institutes = instituteDao.getAllInstitutes(),
                     doctors = doctorDao.getAllDoctors(),
-                    certificates = certificateDao.getAllCertificates(),
+                    certificateRefs = certificateDao.getAllAssetReferenceSnapshots(),
                 )
                 val resolvedRefs = referenced
                     .mapNotNull { InstituteMediaAssetManager.resolveDoctorAssetFile(context.filesDir, it)?.canonicalPath }
@@ -254,11 +254,11 @@ class DoctorRepository @Inject constructor(
         if (existing != null &&
             (existing.signatureAssetPath != entity.signatureAssetPath || existing.photoPath != entity.photoPath)
         ) {
-            InstituteMediaAssetManager.cleanupUnreferencedAssetsSafely(
+            InstituteMediaAssetManager.cleanupUnreferencedAssetsSafelyFromTuples(
                 baseFilesDir = context?.filesDir,
                 institutes = instituteDao.getAllInstitutes(),
                 doctors = doctorDao.getAllDoctors(),
-                certificates = certificateDao.getAllCertificates(),
+                certificateRefs = certificateDao.getAllAssetReferenceSnapshots(),
             )
         }
 

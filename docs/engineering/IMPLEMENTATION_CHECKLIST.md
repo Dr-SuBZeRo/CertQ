@@ -9,7 +9,7 @@
 ## Milestone 0: Planning & Documentation Foundation
 
 ### Workspace & Asset Verification
-- [x] Inspect `G:\SuBZeRo\CertQ` directory contents
+- [x] Inspect project repository directory contents
 - [x] Verify official branding assets exist (`assets/branding/icon/icon.png`, `assets/branding/logo/logo.png`)
 - [x] Confirm no existing Gradle/Android project or Git repo is overwritten
 - [x] Confirm zero application code generated, zero dependencies installed, zero device tests run
@@ -49,7 +49,7 @@
 ---
 
 ## Milestone 0.5: Release Engineering, Website & Dev Environment Foundation
-- [x] Audit Windows toolchain (`TOOLCHAIN_SETUP.md`) and Antigravity IDE (`ANTIGRAVITY_SETUP.md`)
+- [x] Audit build toolchain (`TOOLCHAIN_SETUP.md`) and workspace rules (`ANTIGRAVITY_SETUP.md`)
 - [x] Evaluate candidate skills & IDE extensions (`SKILLS_AND_EXTENSIONS.md`) without unapproved installs
 - [x] Create project-local `.agents/rules/` (6 rule files) and `.agents/skills/` placeholder
 - [x] Document multi-channel distribution (`DISTRIBUTION_STRATEGY.md`, `STORE_METADATA_PLAN.md`, `FOSS_COMPLIANCE.md`)

@@ -243,11 +243,11 @@ class OrganizationRepository @Inject constructor(
         if (existing != null &&
             (existing.logoPath != entity.logoPath || existing.customHeaderPath != entity.customHeaderPath)
         ) {
-            InstituteMediaAssetManager.cleanupUnreferencedAssetsSafely(
+            InstituteMediaAssetManager.cleanupUnreferencedAssetsSafelyFromTuples(
                 baseFilesDir = context?.filesDir,
                 institutes = instituteDao.getAllInstitutes(),
                 doctors = doctorDao.getAllDoctors(),
-                certificates = certificateDao.getAllCertificates(),
+                certificateRefs = certificateDao.getAllAssetReferenceSnapshots(),
             )
         }
 

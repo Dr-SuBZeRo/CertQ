@@ -30,6 +30,7 @@ captures/
 *.iml
 .vscode/
 .antigravity/
+.agents/
 *.swp
 *.swo
 *~

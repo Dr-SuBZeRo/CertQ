@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import com.certq.core.data.local.dao.CertificateAssetRefTuple
 import com.certq.core.data.local.entity.CertificateEntity
 import com.certq.core.data.local.entity.DoctorEntity
 import com.certq.core.data.local.entity.InstituteEntity
@@ -271,6 +272,22 @@ object InstituteMediaAssetManager {
         institutes: List<InstituteEntity>,
         doctors: List<DoctorEntity>,
         certificates: List<CertificateEntity>,
+    ): Set<String> = collectReferencedAssetPathsFromTuples(
+        institutes = institutes,
+        doctors = doctors,
+        certificateRefs = certificates.map {
+            CertificateAssetRefTuple(
+                instituteSnapshotJson = it.instituteSnapshotJson,
+                doctorSnapshotJson = it.doctorSnapshotJson,
+                configSnapshotJson = it.configSnapshotJson,
+            )
+        },
+    )
+
+    fun collectReferencedAssetPathsFromTuples(
+        institutes: List<InstituteEntity>,
+        doctors: List<DoctorEntity>,
+        certificateRefs: List<CertificateAssetRefTuple>,
     ): Set<String> {
         val refs = LinkedHashSet<String>()
         institutes.forEach { inst ->
@@ -281,7 +298,7 @@ object InstituteMediaAssetManager {
             doc.photoPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
             doc.signatureAssetPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
         }
-        certificates.forEach { cert ->
+        certificateRefs.forEach { cert ->
             InstituteSnapshot.fromJson(cert.instituteSnapshotJson)?.let { snap ->
                 snap.logoPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
                 snap.customHeaderPath?.trim()?.takeIf { it.isNotEmpty() }?.let(refs::add)
@@ -299,8 +316,8 @@ object InstituteMediaAssetManager {
     }
 
     /**
-     * Safely deletes genuinely unreferenced files in [INSTITUTE_ASSETS_DIR] without ever
-     * touching certificate snapshot directories or failing the calling save operation.
+     * Safely deletes genuinely unreferenced files in [INSTITUTE_ASSETS_DIR] and [DOCTOR_ASSETS_DIR]
+     * without ever touching certificate snapshot directories or failing the calling save operation.
      */
     fun cleanupUnreferencedAssetsSafely(
         baseFilesDir: File?,
@@ -311,6 +328,19 @@ object InstituteMediaAssetManager {
         if (baseFilesDir == null) return 0
         return runCatching {
             val referenced = collectReferencedAssetPaths(institutes, doctors, certificates)
+            deleteOrphanAssetsIfUnreferenced(baseFilesDir, referenced)
+        }.getOrDefault(0)
+    }
+
+    fun cleanupUnreferencedAssetsSafelyFromTuples(
+        baseFilesDir: File?,
+        institutes: List<InstituteEntity>,
+        doctors: List<DoctorEntity>,
+        certificateRefs: List<CertificateAssetRefTuple>,
+    ): Int {
+        if (baseFilesDir == null) return 0
+        return runCatching {
+            val referenced = collectReferencedAssetPathsFromTuples(institutes, doctors, certificateRefs)
             deleteOrphanAssetsIfUnreferenced(baseFilesDir, referenced)
         }.getOrDefault(0)
     }

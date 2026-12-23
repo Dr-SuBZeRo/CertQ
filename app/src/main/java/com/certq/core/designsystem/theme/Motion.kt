@@ -1,9 +1,7 @@
 package com.certq.core.designsystem.theme
 
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,11 +17,6 @@ object CertQMotion {
     fun <T> easeOutTween() = tween<T>(
         durationMillis = DurationMs,
         easing = EaseOut,
-    )
-
-    fun <T> elasticNavSpring() = spring<T>(
-        dampingRatio = Spring.DampingRatioMediumBouncy,
-        stiffness = Spring.StiffnessMediumLow,
     )
 }
 

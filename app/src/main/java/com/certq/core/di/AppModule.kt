@@ -12,11 +12,6 @@ import com.certq.core.data.local.dao.DoctorDao
 import com.certq.core.data.local.dao.InstituteDao
 import com.certq.core.data.local.dao.NumberingConfigDao
 import com.certq.core.data.local.dao.PatientDao
-import com.certq.core.domain.port.AppLockPort
-import com.certq.core.domain.port.BackupCryptoPort
-import com.certq.core.domain.port.PdfGeneratorPort
-import com.certq.core.domain.port.QrVerificationPort
-import com.certq.core.domain.port.SignatureProviderPort
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -55,34 +50,4 @@ object AppModule {
     @Provides fun provideCertificateTemplateDao(db: CertQDatabase): CertificateTemplateDao = db.certificateTemplateDao()
     @Provides fun provideNumberingConfigDao(db: CertQDatabase): NumberingConfigDao = db.numberingConfigDao()
     @Provides fun provideAuditHistoryDao(db: CertQDatabase): AuditHistoryDao = db.auditHistoryDao()
-
-    @Provides
-    @Singleton
-    fun providePdfGeneratorPort(): PdfGeneratorPort = object : PdfGeneratorPort {
-        override fun isReady(): Boolean = false
-    }
-
-    @Provides
-    @Singleton
-    fun provideSignatureProviderPort(): SignatureProviderPort = object : SignatureProviderPort {
-        override fun supportsVisualSignatures(): Boolean = false
-    }
-
-    @Provides
-    @Singleton
-    fun provideBackupCryptoPort(): BackupCryptoPort = object : BackupCryptoPort {
-        override fun isBackupEngineAvailable(): Boolean = false
-    }
-
-    @Provides
-    @Singleton
-    fun provideQrVerificationPort(): QrVerificationPort = object : QrVerificationPort {
-        override fun isOfflineQrAvailable(): Boolean = false
-    }
-
-    @Provides
-    @Singleton
-    fun provideAppLockPort(): AppLockPort = object : AppLockPort {
-        override fun isAppLockConfigured(): Boolean = false
-    }
 }

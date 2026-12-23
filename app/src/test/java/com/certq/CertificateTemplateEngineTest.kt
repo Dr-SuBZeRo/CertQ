@@ -139,7 +139,7 @@ class CertificateTemplateEngineTest {
 
         payloads.forEach { payload ->
             val result = CertificateWordingRenderer.renderResult(payload, patient, institute, doctor)
-            val validation = CertificateWordingValidation.validateText(result.fullWording)
+            val validation = CertificateWordingValidation.validateForIssuance(result.fullWording)
             assertTrue(
                 "Template ${payload.type} failed wording validation: ${validation.violations}",
                 validation.isValid,

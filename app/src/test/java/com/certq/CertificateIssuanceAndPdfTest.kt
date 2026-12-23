@@ -339,7 +339,7 @@ class CertificateIssuanceAndPdfTest {
     @Test
     fun `pdf generator supports A4, A5, Legal, Unicode, long multi-page text, and FileProvider URI`() = runBlocking {
         val longText = List(45) { idx ->
-            "Paragraph ${idx + 1}: Clinical examination of श्री रोहन शर्मा confirmed stable vital signs and continued recovery."
+            "Paragraph ${idx + 1}: Checkup on 17 Dec 2026 for Rohan Sharma (श्री रोहन शर्मा) confirmed stable vital signs and continued recovery."
         }.joinToString("\n\n")
 
         val draftId = draftRepo.createDraft(CertificateType.GENERAL_MEDICAL, patient1, doc1, inst1, null).getOrThrow()

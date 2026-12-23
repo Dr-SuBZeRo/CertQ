@@ -122,10 +122,6 @@ class CertificateDraftViewModel @Inject constructor(
         _draftFilter.value = filter
     }
 
-    fun resetSaveState() {
-        _saveState.value = DraftSaveState.Idle
-    }
-
     fun observeDraftDetails(draftId: Long): Flow<CertificateDraftDetails?> =
         repository.observeDraftDetails(draftId)
 

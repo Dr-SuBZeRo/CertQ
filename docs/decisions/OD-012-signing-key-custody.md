@@ -29,7 +29,7 @@ Signing identities, private key material, backup material and access paths must 
 - Maintain at least two offline encrypted backups in separate physical locations.
 - Keep passwords and recovery material separate from keystore files, in a separately protected offline password vault.
 - Restrict access to SuBZeRo.
-- Never put private keys, keystores, passwords, base64 key material or signing secrets in Git, CI logs, Antigravity prompts, chat or ordinary project folders.
+- Never put private keys, keystores, passwords, base64 key material or signing secrets in Git, CI logs, prompts, chat or ordinary project folders.
 - Do not expose production signing keys to ordinary GitHub Actions jobs, pull-request workflows or fork workflows.
 
 ## 4. Approved CI and Production Signing Model

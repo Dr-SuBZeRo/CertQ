@@ -56,7 +56,7 @@ Welcome to the **CertQ** documentation portal. All product, architecture, design
 | [IMPLEMENTATION_CHECKLIST.md](engineering/IMPLEMENTATION_CHECKLIST.md) | Milestone readiness and implementation checklist. | Active |
 | [DEPENDENCY_REGISTER.md](engineering/DEPENDENCY_REGISTER.md) | Runtime, build-tool, IDE and CI dependency evaluation. | Proposed / Open |
 | [TOOLCHAIN_SETUP.md](engineering/TOOLCHAIN_SETUP.md) | Windows JDK, Android SDK, Git and CLI audit. | Audited |
-| [ANTIGRAVITY_SETUP.md](engineering/ANTIGRAVITY_SETUP.md) | Antigravity IDE and project rules. | Audited |
+| [ANTIGRAVITY_SETUP.md](engineering/ANTIGRAVITY_SETUP.md) | Workspace setup and project engineering rules. | Audited |
 | [SKILLS_AND_EXTENSIONS.md](engineering/SKILLS_AND_EXTENSIONS.md) | IDE extensions and skill evaluations. | Audited |
 | [TESTING.md](quality-testing/TESTING.md) | Unit, migration, PDF, backup/crypto and device QA strategy. | Draft / Initial |
 

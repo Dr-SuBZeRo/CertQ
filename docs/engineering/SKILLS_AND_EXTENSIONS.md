@@ -6,7 +6,7 @@
 
 ---
 
-## 1. Installed Antigravity IDE Extensions (Verified via `antigravity-ide.cmd`)
+## 1. Recommended IDE Extensions
 
 | Extension ID | Installed Version | Purpose for CertQ |
 | :--- | :--- | :--- |
@@ -22,14 +22,7 @@
 
 ---
 
-## 2. Installed Global Plugins & Skills
-
-- **Global Plugins:** `android-cli-plugin` (`android-cli`, `android-device-hub`, `compose-preview`), `google-developer-knowledge` (`retrieving-developer-knowledge` MCP), `agy-fast`, `superpowers`.
-- **Global Android Skills:** `adaptive`, `android-intent-security`, `android-permissions-security`, `play-policy-insights`, `r8-analyzer`, `testing-setup`.
-
----
-
-## 3. Project-Local Skills Installed (`.agents/skills/`)
+## 2. Project-Local Skills (`.agents/skills/`)
 
 All 11 skills below were inspected (`SKILL.md`, license, safety scan) and installed into `.agents/skills/<skill-name>/` without duplicating global skills:
 

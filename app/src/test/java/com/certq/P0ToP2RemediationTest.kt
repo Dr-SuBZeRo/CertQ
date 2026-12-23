@@ -479,18 +479,18 @@ class P0ToP2RemediationTest {
 
         payloads.forEach { payload ->
             val rendered = CertificateWordingRenderer.renderResult(payload, patient, institute, doctor)
-            val validation = CertificateWordingValidation.validateText(rendered.fullWording)
+            val validation = CertificateWordingValidation.validateForIssuance(rendered.fullWording)
             assertTrue("Expected valid wording for ${payload::class.simpleName}: ${validation.violations}", validation.isValid)
         }
 
-        assertFalse(CertificateWordingValidation.validateText("This is to certify that {{patientName}} is fit.").isValid)
-        assertFalse(CertificateWordingValidation.validateText("This is to certify that \${doctorName} examined.").isValid)
-        assertFalse(CertificateWordingValidation.validateText("This is to certify that [PATIENT_NAME] is fit.").isValid)
-        assertFalse(CertificateWordingValidation.validateText("This is to certify that <DATE> is valid.").isValid)
-        assertFalse(CertificateWordingValidation.validateText("Missing opening phrase").isValid)
+        assertFalse(CertificateWordingValidation.validateForIssuance("This is to certify that {{patientName}} is fit.").isValid)
+        assertFalse(CertificateWordingValidation.validateForIssuance("This is to certify that \${doctorName} examined.").isValid)
+        assertFalse(CertificateWordingValidation.validateForIssuance("This is to certify that [PATIENT_NAME] is fit.").isValid)
+        assertFalse(CertificateWordingValidation.validateForIssuance("This is to certify that <DATE> is valid.").isValid)
+        assertFalse(CertificateWordingValidation.validateForIssuance("Missing opening phrase").isValid)
 
         assertTrue(
-            CertificateWordingValidation.validateText(
+            CertificateWordingValidation.validateForIssuance(
                 "This is to certify that Mr. Suresh Babu has CRP <5 mg/dL [1] and is clinically stable.",
             ).isValid,
         )

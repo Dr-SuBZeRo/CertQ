@@ -299,6 +299,7 @@ data class IssuanceConfigSnapshot(
     val headerAssetSnapshotPath: String? = null,
     val addressee: String? = null,
     val keyFacts: List<Pair<String, String>> = emptyList(),
+    val editedByDoctor: Boolean = false,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("allocatedNumber", allocatedNumber)
@@ -311,6 +312,7 @@ data class IssuanceConfigSnapshot(
         put("logoAssetSnapshotPath", logoAssetSnapshotPath ?: "")
         put("headerAssetSnapshotPath", headerAssetSnapshotPath ?: "")
         put("addressee", addressee ?: "")
+        put("editedByDoctor", editedByDoctor)
         val factsArray = JSONArray()
         keyFacts.forEach { (label, value) ->
             factsArray.put(JSONObject().apply {
@@ -349,6 +351,7 @@ data class IssuanceConfigSnapshot(
                     headerAssetSnapshotPath = o.optString("headerAssetSnapshotPath").ifBlank { null },
                     addressee = o.optString("addressee").ifBlank { null },
                     keyFacts = facts,
+                    editedByDoctor = o.optBoolean("editedByDoctor", false),
                 )
             }.getOrNull()
         }

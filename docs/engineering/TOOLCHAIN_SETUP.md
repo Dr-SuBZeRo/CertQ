@@ -3,7 +3,7 @@
 - **Document Version:** 0.1.0-initial
 - **Owner:** SuBZeRo
 - **Host OS:** Windows (`10.0.26200`)
-- **Workspace:** `G:\SuBZeRo\CertQ`
+- **Workspace:** Project root directory
 - **Audit Date:** 2026-12-16
 - **Status:** Audited (No Installations or Modifications Performed)
 
@@ -40,7 +40,7 @@
 - None identified among the audited core tools (`adb` 37.0.1, `android-36`, `build-tools` 36.0.0, JDK 17.0.20.1, Git 2.53.0, `gh` 2.103.2 are all current).
 
 ### D. Optional Tools
-- **Android Studio** (for visual Compose Preview / Layout Inspector / Profiler if desired alongside Antigravity IDE).
+- **Android Studio** (for visual Compose Preview, Layout Inspector, and Profiler).
 - **Gradle User Home on `G:`** (`GRADLE_USER_HOME` optional) if `C:` free space (40.55 GB) becomes constrained by build caches.
 
 ---

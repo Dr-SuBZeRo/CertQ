@@ -262,6 +262,12 @@ interface PatientDao {
     suspend fun upsert(patient: PatientEntity): Long
 }
 
+data class CertificateAssetRefTuple(
+    val instituteSnapshotJson: String?,
+    val doctorSnapshotJson: String?,
+    val configSnapshotJson: String?,
+)
+
 @Dao
 interface CertificateDao {
     @Query("SELECT * FROM certificates ORDER BY updatedAt DESC")
@@ -269,6 +275,9 @@ interface CertificateDao {
 
     @Query("SELECT * FROM certificates")
     suspend fun getAllCertificates(): List<CertificateEntity>
+
+    @Query("SELECT instituteSnapshotJson, doctorSnapshotJson, configSnapshotJson FROM certificates")
+    suspend fun getAllAssetReferenceSnapshots(): List<CertificateAssetRefTuple>
 
     @Query(
         "SELECT * FROM certificates WHERE patientId = :patientId " +
@@ -299,12 +308,6 @@ interface CertificateDao {
             "ORDER BY issuedAt DESC, id DESC",
     )
     fun observeIssuedForPatient(patientId: Long): Flow<List<CertificateEntity>>
-
-    @Query(
-        "SELECT * FROM certificates WHERE doctorId = :doctorId AND status IN ('ISSUED', 'VOIDED', 'REPLACED') " +
-            "ORDER BY COALESCE(issuedAt, updatedAt) DESC, id DESC",
-    )
-    fun observeIssuedForDoctor(doctorId: Long): Flow<List<CertificateEntity>>
 
     @Query("SELECT COUNT(*) FROM certificates WHERE instituteId = :instituteId AND status IN ('DRAFT', 'READY_FOR_REVIEW')")
     suspend fun countDraftsForInstitute(instituteId: Long): Int
@@ -359,9 +362,6 @@ interface NumberingConfigDao {
 
 @Dao
 interface AuditHistoryDao {
-    @Query("SELECT * FROM audit_history ORDER BY timestamp DESC LIMIT 100")
-    fun observeRecent(): Flow<List<AuditHistoryEntity>>
-
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entry: AuditHistoryEntity): Long
 }

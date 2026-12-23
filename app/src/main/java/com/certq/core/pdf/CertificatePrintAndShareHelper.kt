@@ -26,11 +26,20 @@ object CertificatePrintAndShareHelper {
         val srcCanonical = pdfFile.canonicalFile
         val prefix = sharedCanonical.path.let { if (it.endsWith(File.separator)) it else it + File.separator }
         if (srcCanonical.path.startsWith(prefix)) {
+            TemporaryPdfCacheManager.cleanupExpiredCaches(
+                cacheDir = context.cacheDir,
+                protectedCanonicalPaths = setOf(srcCanonical.path),
+            )
             return srcCanonical
         }
         val stagedTarget = File(sharedCanonical, pdfFile.name)
         pdfFile.copyTo(stagedTarget, overwrite = true)
-        return stagedTarget
+        val stagedCanonical = stagedTarget.canonicalFile
+        TemporaryPdfCacheManager.cleanupExpiredCaches(
+            cacheDir = context.cacheDir,
+            protectedCanonicalPaths = setOf(stagedCanonical.path),
+        )
+        return stagedCanonical
     }
 
     fun createReadOnlyUri(context: Context, pdfFile: File): Uri {

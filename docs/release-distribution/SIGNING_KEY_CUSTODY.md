@@ -19,7 +19,7 @@
 ## 2. Approved Custody Controls
 
 1. Generate production keys locally only after separate explicit authorization.
-2. Store keystores on an encrypted Windows volume outside `G:\SuBZeRo\CertQ`.
+2. Store keystores on an encrypted volume outside the project repository.
 3. Maintain at least two offline encrypted backups in separate physical locations.
 4. Store passwords and recovery material separately in a separately protected offline password vault.
 5. Restrict production-key access to SuBZeRo.

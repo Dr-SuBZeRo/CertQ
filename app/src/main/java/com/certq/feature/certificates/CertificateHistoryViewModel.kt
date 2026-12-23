@@ -70,9 +70,6 @@ class CertificateHistoryViewModel @Inject constructor(
         _filter.value = filter
     }
 
-    fun observeDetail(certificateId: Long): Flow<IssuedCertificateDetail?> =
-        issuanceRepository.observeIssuedDetail(certificateId)
-
     fun observeDetailState(certificateId: Long): Flow<CertificateDetailUiState> =
         issuanceRepository.observeIssuedDetail(certificateId)
             .map<IssuedCertificateDetail?, CertificateDetailUiState> { detail ->

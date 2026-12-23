@@ -316,9 +316,15 @@ class CertificateIssuanceRepository @Inject constructor(
             )
             val customTrimmed = customWording?.trim()?.takeIf { it.isNotEmpty() }
             val renderedWording = customTrimmed ?: wordingResult.fullWording
-            val wordingValidation = CertificateWordingValidation.validateForIssuance(
+            val editedByDoctor = customTrimmed != null &&
+                customTrimmed.replace(Regex("\\s+"), " ") !=
+                wordingResult.fullWording.trim().replace(Regex("\\s+"), " ")
+            val wordingValidation = CertificateWordingValidation.validateAgainstStructuredFacts(
                 text = renderedWording,
-                requireStandardOpening = customTrimmed == null,
+                payload = payload,
+                patient = patientSnap,
+                isEditedByDoctor = editedByDoctor,
+                cumulativeLeaveDays = cumulativeDays,
             )
             require(wordingValidation.isValid) {
                 wordingValidation.violations.firstOrNull() ?: "Certificate wording is invalid."
@@ -405,6 +411,7 @@ class CertificateIssuanceRepository @Inject constructor(
                         headerAssetSnapshotPath = headerAssetSnap,
                         addressee = wordingResult.addressee,
                         keyFacts = wordingResult.keyFacts,
+                        editedByDoctor = editedByDoctor,
                     )
 
                     pdfGenerator.generateToFile(

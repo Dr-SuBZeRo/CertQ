@@ -151,10 +151,6 @@ class OnboardingViewModel @Inject constructor(
         )
     }
 
-    fun clearAssociationError() {
-        _associationError.value = null
-    }
-
     fun clearReviewError() {
         _reviewError.value = null
         _setupCompleteSucceeded.value = false
@@ -204,25 +200,6 @@ class OnboardingViewModel @Inject constructor(
     fun setDynamicColorEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setDynamicColorEnabled(enabled)
-        }
-    }
-
-    fun selectExistingInstituteAndContinue(
-        instituteId: Long,
-        onSuccess: () -> Unit,
-    ) {
-        viewModelScope.launch {
-            repository.selectInstituteForOnboarding(instituteId)
-                .onSuccess {
-                    _instituteErrors.value = InstituteValidationResult()
-                    repository.setCurrentStep(OnboardingStep.DOCTOR_PROFILE)
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _instituteErrors.value = InstituteValidationResult(
-                        nameError = err.message ?: "Unable to select institute.",
-                    )
-                }
         }
     }
 
@@ -437,44 +414,6 @@ class OnboardingViewModel @Inject constructor(
                 _doctorSaveSucceeded.value = false
                 _doctorSaveError.value = err.message ?: "Failed to save doctor profile and association. Please retry."
             }
-        }
-    }
-
-    fun createDepartmentForAssociation(
-        instituteId: Long,
-        rawName: String,
-        onCreated: (Long) -> Unit,
-    ) {
-        viewModelScope.launch {
-            when (val outcome = repository.createDepartmentForOnboarding(instituteId, rawName)) {
-                is SaveDepartmentOutcome.Saved -> {
-                    _associationError.value = null
-                    onCreated(outcome.departmentId)
-                }
-                SaveDepartmentOutcome.DuplicateName -> {
-                    _associationError.value = "A department with this name already exists in the selected institute."
-                }
-                is SaveDepartmentOutcome.InvalidInput -> {
-                    _associationError.value = outcome.message
-                }
-            }
-        }
-    }
-
-    fun associateDoctorAndContinue(
-        departmentId: Long?,
-        onSuccess: () -> Unit,
-    ) {
-        viewModelScope.launch {
-            repository.associateDoctorWithSelectedInstitute(departmentId)
-                .onSuccess {
-                    _associationError.value = null
-                    repository.setCurrentStep(OnboardingStep.SIGNATURE_CONFIG)
-                    onSuccess()
-                }
-                .onFailure { err ->
-                    _associationError.value = err.message ?: "Unable to associate doctor with the selected institute."
-                }
         }
     }
 

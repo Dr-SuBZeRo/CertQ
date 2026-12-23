@@ -73,9 +73,6 @@ object CertificateWordingValidation {
         Regex("<[A-Z0-9_]{3,}>"),
     )
 
-    fun validateText(text: String): CertificateWordingValidationResult =
-        validateForIssuance(text = text, requireStandardOpening = true)
-
     fun validateForIssuance(
         text: String,
         requireStandardOpening: Boolean = true,
@@ -106,6 +103,210 @@ object CertificateWordingValidation {
             violations = violations,
         )
     }
+
+    fun validateAgainstStructuredFacts(
+        text: String,
+        payload: CertificatePayload,
+        patient: PatientSnapshot,
+        isEditedByDoctor: Boolean,
+        cumulativeLeaveDays: Long? = null,
+    ): CertificateWordingValidationResult {
+        val base = validateForIssuance(text = text, requireStandardOpening = !isEditedByDoctor)
+        if (!isEditedByDoctor) return base
+
+        val violations = base.violations.toMutableList()
+        val normalizedText = normalizeWhitespace(text)
+        val lowerText = normalizedText.lowercase(Locale.ROOT)
+
+        // 1. Patient identity must remain represented
+        val cleanPatientName = normalizeWhitespace(patient.fullName)
+        if (cleanPatientName.isNotEmpty() && !lowerText.contains(cleanPatientName.lowercase(Locale.ROOT))) {
+            violations += "Edited wording must retain the patient's name (${patient.fullName})."
+        }
+
+        // 2. Workflow-specific authoritative structured facts
+        when (payload) {
+            is MedicalLeavePayload -> {
+                checkDatePresent(normalizedText, payload.restStartDate, "Leave start date", violations)
+                checkDatePresent(normalizedText, payload.restEndDate, "Leave end date", violations)
+                payload.calculatedRestDays()?.let { expectedDays ->
+                    checkDurationConsistent(lowerText, expectedDays, null, "Leave duration", violations)
+                }
+            }
+            is MedicalFitnessPayload -> {
+                checkDatePresent(normalizedText, payload.examinationDate, "Examination date", violations)
+                checkFitnessDecisionConsistent(lowerText, payload.fitnessDecision, payload.remarksOrRestrictions, violations)
+            }
+            is JobJoiningFitnessPayload -> {
+                checkDatePresent(normalizedText, payload.examinationDate, "Examination date", violations)
+                checkTextFactPresent(lowerText, payload.employerName, "Employer name", violations)
+                checkTextFactPresent(lowerText, payload.designation, "Designation", violations)
+                checkFitnessDecisionConsistent(lowerText, payload.fitnessDecision, payload.remarksOrRestrictions, violations)
+            }
+            is MedicalLeaveExtensionPayload -> {
+                checkTextFactPresent(lowerText, payload.originalCertificateReference, "Original certificate reference", violations)
+                checkDatePresent(normalizedText, payload.extendedLeaveStartDate, "Extension start date", violations)
+                checkDatePresent(normalizedText, payload.extendedLeaveEndDate, "Extension end date", violations)
+                payload.calculatedExtendedDays()?.let { extDays ->
+                    checkDurationConsistent(lowerText, extDays, cumulativeLeaveDays, "Extension duration", violations)
+                }
+            }
+            is GeneralMedicalPayload -> {
+                checkDatePresent(normalizedText, payload.examinationDate, "Examination date", violations)
+                checkTextFactPresent(lowerText, payload.certificatePurpose, "Certificate purpose", violations)
+            }
+            is HospitalAdmissionPayload -> {
+                checkDatePresent(normalizedText, payload.admissionDate, "Admission date", violations)
+                if (payload.dischargeDate.isNotBlank()) {
+                    checkDatePresent(normalizedText, payload.dischargeDate, "Discharge date", violations)
+                }
+            }
+            is MedicalAttendancePayload -> {
+                payload.effectiveVisitDates().forEach { d ->
+                    if (d.isNotBlank()) checkDatePresent(normalizedText, d, "Attendance date", violations)
+                }
+            }
+            is TravelFitnessPayload -> {
+                checkDatePresent(normalizedText, payload.examinationDate, "Examination date", violations)
+                when (payload.travelDecision) {
+                    TravelDecision.FIT_TO_TRAVEL -> {
+                        if (Regex("\\bunfit\\b|\\bnot\\s+fit\\b").containsMatchIn(lowerText)) {
+                            violations += "Edited wording contradicts the selected Fit to Travel assessment."
+                        }
+                    }
+                    TravelDecision.NOT_FIT_TO_TRAVEL -> {
+                        if (!Regex("\\bunfit\\b|\\bnot\\s+fit\\b").containsMatchIn(lowerText)) {
+                            violations += "Edited wording must reflect the selected Not Fit to Travel assessment."
+                        }
+                    }
+                    TravelDecision.FIT_WITH_PRECAUTIONS -> {
+                        if (Regex("\\bunfit\\b|\\bnot\\s+fit\\b").containsMatchIn(lowerText)) {
+                            violations += "Edited wording contradicts the selected Fit with Precautions assessment."
+                        }
+                        if (payload.travelRestrictions.isNotBlank()) {
+                            checkTextFactPresent(lowerText, payload.travelRestrictions, "Travel precautions", violations)
+                        }
+                    }
+                }
+            }
+            is SchoolCollegeMedicalPayload -> {
+                checkDatePresent(normalizedText, payload.examinationDate, "Examination date", violations)
+                checkTextFactPresent(lowerText, payload.institutionName, "School/college name", violations)
+                val guardian = patient.relativeName?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: payload.guardianName.trim().takeIf { it.isNotEmpty() }
+                if (guardian != null) {
+                    checkTextFactPresent(lowerText, guardian, "Parent/guardian name", violations)
+                }
+            }
+        }
+
+        return CertificateWordingValidationResult(
+            isValid = violations.isEmpty(),
+            violations = violations,
+        )
+    }
+
+    private fun normalizeWhitespace(value: String): String =
+        value.trim().replace(Regex("\\s+"), " ")
+
+    private fun checkTextFactPresent(
+        lowerText: String,
+        fact: String,
+        label: String,
+        violations: MutableList<String>,
+    ) {
+        val clean = normalizeWhitespace(fact).lowercase(Locale.ROOT)
+        if (clean.isNotEmpty() && !lowerText.contains(clean)) {
+            violations += "Edited wording must remain consistent with $label (${fact.trim()})."
+        }
+    }
+
+    private fun checkDatePresent(
+        normalizedText: String,
+        isoDate: String,
+        label: String,
+        violations: MutableList<String>,
+    ) {
+        val clean = isoDate.trim()
+        if (clean.isEmpty()) return
+        val parsed = runCatching { LocalDate.parse(clean) }.getOrNull() ?: return
+        val acceptedFormats = listOf(
+            clean,
+            parsed.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH)),
+            parsed.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)),
+            parsed.format(DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.ENGLISH)),
+            parsed.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)),
+            parsed.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ENGLISH)),
+            parsed.format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ENGLISH)),
+        )
+        val lower = normalizedText.lowercase(Locale.ROOT)
+        if (acceptedFormats.none { lower.contains(it.lowercase(Locale.ROOT)) }) {
+            violations += "Edited wording must retain $label (${acceptedFormats[1]})."
+        }
+    }
+
+    private fun checkDurationConsistent(
+        lowerText: String,
+        expectedDays: Long,
+        cumulativeDays: Long?,
+        label: String,
+        violations: MutableList<String>,
+    ) {
+        val allowed = buildSet {
+            add(expectedDays)
+            if (cumulativeDays != null && cumulativeDays > 0L) add(cumulativeDays)
+        }
+        val digitMatches = Regex("\\b(\\d+)\\s*(?:calendar\\s+)?days?\\b").findAll(lowerText)
+            .mapNotNull { it.groupValues[1].toLongOrNull() }
+            .toList()
+        val wordMatches = Regex("\\b([a-z-]+)\\s*(?:\\(\\d+\\)\\s*)?days?\\b").findAll(lowerText)
+            .mapNotNull { NumberToWordsFormatter.parseWords(it.groupValues[1]) }
+            .toList()
+        val allMentioned = (digitMatches + wordMatches).distinct()
+        val contradictory = allMentioned.filter { it !in allowed }
+        if (contradictory.isNotEmpty()) {
+            violations += "$label in edited wording (${contradictory.joinToString()} day(s)) contradicts structured duration ($expectedDays day(s))."
+            return
+        }
+        val hasExpectedDigits = Regex("\\b$expectedDays\\b").containsMatchIn(lowerText) &&
+            Regex("\\b$expectedDays\\s*(?:calendar\\s+)?days?\\b").containsMatchIn(lowerText)
+        val wordForm = NumberToWordsFormatter.toWords(expectedDays)
+        val hasExpectedWords = wordForm != null &&
+            Regex("\\b${Regex.escape(wordForm)}\\b").containsMatchIn(lowerText)
+        if (!hasExpectedDigits && !hasExpectedWords) {
+            violations += "Edited wording must accurately state $label ($expectedDays day(s))."
+        }
+    }
+
+    private fun checkFitnessDecisionConsistent(
+        lowerText: String,
+        decision: FitnessDecision,
+        restrictions: String,
+        violations: MutableList<String>,
+    ) {
+        when (decision) {
+            FitnessDecision.UNSELECTED -> Unit
+            FitnessDecision.FIT -> {
+                if (Regex("\\bunfit\\b|\\bnot\\s+fit\\b").containsMatchIn(lowerText)) {
+                    violations += "Edited wording contradicts the selected Fit assessment."
+                }
+            }
+            FitnessDecision.UNFIT,
+            FitnessDecision.TEMPORARILY_UNFIT -> {
+                if (!Regex("\\bunfit\\b|\\bnot\\s+fit\\b").containsMatchIn(lowerText)) {
+                    violations += "Edited wording must reflect the selected Unfit assessment."
+                }
+            }
+            FitnessDecision.FIT_WITH_RESTRICTIONS -> {
+                if (Regex("\\bunfit\\b|\\bnot\\s+fit\\b").containsMatchIn(lowerText)) {
+                    violations += "Edited wording contradicts the selected Fit with Restrictions assessment."
+                }
+                if (restrictions.isNotBlank()) {
+                    checkTextFactPresent(lowerText, restrictions, "Recorded restrictions", violations)
+                }
+            }
+        }
+    }
 }
 
 object NumberToWordsFormatter {
@@ -128,6 +329,22 @@ object NumberToWordsFormatter {
         }
     }
 
+    fun parseWords(word: String): Long? {
+        val clean = word.trim().lowercase(Locale.ROOT)
+        if (clean.isEmpty()) return null
+        val oneIdx = ONES.indexOf(clean)
+        if (oneIdx > 0) return oneIdx.toLong()
+        val tenIdx = TENS.indexOf(clean)
+        if (tenIdx >= 2) return (tenIdx * 10).toLong()
+        val parts = clean.split('-')
+        if (parts.size == 2) {
+            val t = TENS.indexOf(parts[0])
+            val o = ONES.indexOf(parts[1])
+            if (t >= 2 && o in 1..9) return (t * 10 + o).toLong()
+        }
+        return null
+    }
+
     fun formatDays(days: Long): String {
         val unit = if (days == 1L) "day" else "days"
         val words = toWords(days)
@@ -139,8 +356,6 @@ object CertificatePronounResolver {
     fun subject(choice: PronounChoice): String = choice.subject
     fun subjectCapitalized(choice: PronounChoice): String = choice.subjectCapitalized()
     fun possessive(choice: PronounChoice): String = choice.possessive
-    fun possessiveCapitalized(choice: PronounChoice): String =
-        choice.possessive.replaceFirstChar { it.uppercaseChar() }
 }
 
 object CertificateTemplateRegistry {
